@@ -86,6 +86,8 @@ _URL_TO_CURATED = {
     "generativelanguage.googleapis.com": "google",
     "api.x.ai": "xai",
     "openrouter.ai": "openrouter",
+    "opencode.ai/zen/go": "opencode-go",
+    "opencode.ai/zen": "opencode-zen",
 }
 
 
