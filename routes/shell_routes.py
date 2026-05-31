@@ -6,6 +6,7 @@ import logging
 import os
 import pty
 import fcntl
+import re
 import shlex
 import shutil
 import uuid
@@ -16,6 +17,7 @@ from typing import Dict, Any
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from src.url_security import validate_ssh_destination, validate_tcp_port
 
 
 def _require_admin(request: Request):
@@ -37,6 +39,15 @@ def _require_admin(request: Request):
         raise HTTPException(403, "Admin only")
 
 logger = logging.getLogger(__name__)
+
+
+def _validate_remote_venv(value: str | None) -> str:
+    text = (value or "").strip()
+    if not text:
+        return ""
+    if len(text) > 255 or not re.fullmatch(r"[A-Za-z0-9_./~@:+-]+", text):
+        raise HTTPException(400, "Invalid virtualenv path")
+    return text
 
 
 def _find_line_break(buf):
@@ -472,7 +483,7 @@ def setup_shell_routes() -> APIRouter:
         return StreamingResponse(generate(), media_type="text/event-stream")
 
     @router.get("/api/cookbook/packages")
-    async def list_packages(host: str | None = None, ssh_port: str | None = None, venv: str | None = None):
+    async def list_packages(request: Request, host: str | None = None, ssh_port: str | None = None, venv: str | None = None):
         """Check which optional packages are installed.
 
         Local-target packages are checked in-process. Remote-target packages
@@ -481,6 +492,14 @@ def setup_shell_routes() -> APIRouter:
         never reflected because the check only ever looked at the local host.
         """
         import importlib, shlex, json as _json
+        if host or ssh_port or venv:
+            _require_admin(request)
+        try:
+            host = validate_ssh_destination(host)
+            ssh_port = validate_tcp_port(ssh_port, default="")
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        venv = _validate_remote_venv(venv)
         packages = [
             # ── System ── OS binaries, not pip packages
             {"name": "tmux", "pip": "", "desc": "Required for Linux/Termux Cookbook background downloads and serves", "category": "System", "target": "remote", "kind": "system", "install_hint": "Run Cookbook server setup, or install tmux with apt/pacman/dnf/apk/zypper."},

@@ -250,6 +250,11 @@ async def sync_caldav(owner: str) -> dict:
             "errors": ["CalDAV is not configured"],
         }
     try:
+        from src.url_security import UnsafeURL, private_integration_urls_allowed, validate_http_url
+        url = validate_http_url(url, allow_private=private_integration_urls_allowed())
+    except UnsafeURL as e:
+        return {"calendars": 0, "events": 0, "deleted": 0, "errors": [str(e)]}
+    try:
         return await asyncio.to_thread(_sync_blocking, owner, url, user, pw)
     except Exception as e:
         logger.exception("CalDAV sync raised")

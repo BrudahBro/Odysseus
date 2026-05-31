@@ -10,6 +10,8 @@ from fastapi import APIRouter, HTTPException, Request, Form
 from pydantic import BaseModel, Field
 
 from core.database import SessionLocal, Webhook
+from src.auth_helpers import owner_filter
+from src.url_security import UnsafeURL, validate_http_url
 from src.webhook_manager import WebhookManager, validate_webhook_url, validate_events
 
 logger = logging.getLogger(__name__)
@@ -243,6 +245,10 @@ def setup_webhook_routes(
                 raise HTTPException(400,
                     "Could not auto-detect provider. Pass base_url (e.g. 'https://api.deepseek.com/v1') "
                     "or provider ('deepseek', 'openai', 'groq', etc.)")
+            try:
+                base_url = validate_http_url(base_url, allow_private=False).rstrip("/")
+            except UnsafeURL as exc:
+                raise HTTPException(400, str(exc))
 
             endpoint_url = base_url + "/chat/completions"
 
@@ -262,7 +268,10 @@ def setup_webhook_routes(
         if not sess:
             db = SessionLocal()
             try:
-                ep = db.query(ModelEndpoint).filter(ModelEndpoint.is_enabled == True).first()
+                q = db.query(ModelEndpoint).filter(ModelEndpoint.is_enabled == True)
+                if token_owner:
+                    q = owner_filter(q, ModelEndpoint, token_owner)
+                ep = q.first()
             finally:
                 db.close()
 

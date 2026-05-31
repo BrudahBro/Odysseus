@@ -156,6 +156,8 @@ bugs, mobile/editor polish, docs, and small focused refactors. See
 ## Configuration
 Most setup is done inside the app with `/setup` or **Settings**. Use `.env`
 for deployment-level defaults and secrets you want present before first boot.
+For Mac-hosted access from a PC or phone, start from `.env.online.example`
+and see `docs/ONLINE_HOSTING.md`.
 Key settings:
 
 | Variable | Default | Description |
@@ -166,6 +168,11 @@ Key settings:
 | `SEARXNG_INSTANCE` | `http://localhost:8080` | SearXNG URL. Docker overrides this to `http://searxng:8080`. |
 | `AUTH_ENABLED` | `true` | Enable/disable login |
 | `LOCALHOST_BYPASS` | `false` | Development-only auth bypass for loopback requests. Keep false for shared/network deployments. |
+| `SECURE_COOKIES` | `false` | Set true when serving Odysseus over HTTPS |
+| `ODYSSEUS_SINGLE_USER` | `1` | Set `0` for credentialed multi-user/network deployments |
+| `ODYSSEUS_ALLOW_REMOTE_SETUP` | `false` | Allow first-run setup from non-local clients. Prefer a local setup or `ODYSSEUS_SETUP_TOKEN`. |
+| `ODYSSEUS_ALLOW_PRIVATE_INTEGRATION_URLS` | `false` | Allow user-configured integrations such as CalDAV to reach private/LAN URLs |
+| `ODYSSEUS_ALLOW_PRIVATE_MODEL_ENDPOINTS` | `false` | Allow admin-configured embedding endpoints to reach private/LAN URLs |
 | `DATABASE_URL` | `sqlite:///./data/app.db` | Database connection string |
 | `CHROMADB_HOST` | `localhost` | ChromaDB host for vector memory. Docker overrides this to `chromadb`. |
 | `CHROMADB_PORT` | `8100` | ChromaDB port for manual host runs. Docker overrides this to `8000`. |

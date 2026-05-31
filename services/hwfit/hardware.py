@@ -3,6 +3,8 @@ import platform
 import subprocess
 import time
 
+from src.url_security import validate_ssh_destination, validate_tcp_port
+
 CACHE_TTL = 1800  # 30 min — hardware rarely changes; use the Rescan button to force a re-probe
 
 
@@ -371,6 +373,12 @@ def detect_system(host="", ssh_port="", platform="", fresh=False):
     platform: "windows", "linux", "termux", or "" (auto-detect).
     """
     global _remote_host, _remote_port, _remote_platform
+
+    try:
+        host = validate_ssh_destination(host)
+        ssh_port = validate_tcp_port(ssh_port, default="")
+    except ValueError as exc:
+        return {"error": str(exc), "backend": "unknown", "has_gpu": False}
 
     cache_key = host or "_local"
     now = time.time()
