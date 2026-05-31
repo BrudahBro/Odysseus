@@ -49,7 +49,8 @@ logger = logging.getLogger(__name__)
 async def _run_auto_summarize_once(do_summary: bool = True, do_reply: bool = True,
                                    do_tag: bool = False, do_spam: bool = False,
                                    do_calendar: bool = False,
-                                   days_back: int = 1) -> str:
+                                   days_back: int = 1,
+                                   owner: str = "") -> str:
     """One iteration of the email scan. Temporarily flips settings flags
     so the existing background-loop logic runs exactly once for the requested ops."""
     settings = _load_settings()
@@ -63,7 +64,7 @@ async def _run_auto_summarize_once(do_summary: bool = True, do_reply: bool = Tru
     settings["email_auto_calendar"] = bool(do_calendar)
     _save_settings(settings)
     try:
-        return await _auto_summarize_pass(days_back=days_back)
+        return await _auto_summarize_pass(days_back=days_back, owner=owner)
     finally:
         s2 = _load_settings()
         for k, v in prev.items():
@@ -71,7 +72,7 @@ async def _run_auto_summarize_once(do_summary: bool = True, do_reply: bool = Tru
         _save_settings(s2)
 
 
-async def _auto_summarize_pass(days_back: int = 1, account_id: str | None = None) -> str:
+async def _auto_summarize_pass(days_back: int = 1, account_id: str | None = None, owner: str = "") -> str:
     """Single pass of the auto-summarize/reply scan.
 
     When account_id is None, iterates over every enabled account in
@@ -89,6 +90,8 @@ async def _auto_summarize_pass(days_back: int = 1, account_id: str | None = None
                     .order_by(_EA.is_default.desc(), _EA.created_at.asc())
                     .all()
                 )
+                if owner:
+                    rows = [r for r in rows if (getattr(r, "owner", "") or "") == owner]
                 ids = [r.id for r in rows]
                 names = {r.id: r.name for r in rows}
             finally:
@@ -98,20 +101,20 @@ async def _auto_summarize_pass(days_back: int = 1, account_id: str | None = None
             names = {}
         if len(ids) <= 1:
             # Single-account (or zero rows — fallback to legacy settings.json lookup)
-            return await _auto_summarize_pass_single(days_back=days_back, account_id=(ids[0] if ids else None))
+            return await _auto_summarize_pass_single(days_back=days_back, account_id=(ids[0] if ids else None), owner=owner)
         outs = []
         for aid in ids:
             try:
-                result = await _auto_summarize_pass_single(days_back=days_back, account_id=aid)
+                result = await _auto_summarize_pass_single(days_back=days_back, account_id=aid, owner=owner)
                 outs.append(f"[{names.get(aid, aid[:8])}] {result}")
             except Exception as e:
                 logger.warning(f"auto-summarize pass failed for account {aid}: {e}")
                 outs.append(f"[{names.get(aid, aid[:8])}] error: {e}")
         return "\n".join(outs)
-    return await _auto_summarize_pass_single(days_back=days_back, account_id=account_id)
+    return await _auto_summarize_pass_single(days_back=days_back, account_id=account_id, owner=owner)
 
 
-async def _auto_summarize_pass_single(days_back: int = 1, account_id: str | None = None) -> str:
+async def _auto_summarize_pass_single(days_back: int = 1, account_id: str | None = None, owner: str = "") -> str:
     """Single pass of the auto-summarize/reply scan for ONE account.
     Reads current settings flags."""
     import asyncio
@@ -130,7 +133,7 @@ async def _auto_summarize_pass_single(days_back: int = 1, account_id: str | None
         return "Nothing to do"
 
     try:
-        conn = _imap_connect(account_id)
+        conn = _imap_connect(account_id, owner=owner)
         from datetime import timedelta as _td
         since = (datetime.utcnow() - _td(days=max(1, days_back))).strftime("%d-%b-%Y")
         # uid_list now carries (folder, uid) tuples — for calendar extraction we
@@ -161,10 +164,11 @@ async def _auto_summarize_pass_single(days_back: int = 1, account_id: str | None
             conn.logout()
             return "No recent emails"
 
+        cache_owner = owner or ""
         _c = _sql3.connect(SCHEDULED_DB)
-        _sum_existing = {r[0] for r in _c.execute("SELECT message_id FROM email_summaries").fetchall()}
-        _reply_existing = {r[0] for r in _c.execute("SELECT message_id FROM email_ai_replies").fetchall()}
-        _tag_existing = {r[0] for r in _c.execute("SELECT message_id FROM email_tags").fetchall()} if (auto_tag or auto_spam) else set()
+        _sum_existing = {r[0] for r in _c.execute("SELECT message_id FROM email_summaries WHERE owner=?", (cache_owner,)).fetchall()}
+        _reply_existing = {r[0] for r in _c.execute("SELECT message_id FROM email_ai_replies WHERE owner=?", (cache_owner,)).fetchall()}
+        _tag_existing = {r[0] for r in _c.execute("SELECT message_id FROM email_tags WHERE owner=?", (cache_owner,)).fetchall()} if (auto_tag or auto_spam) else set()
         _cal_existing = {r[0] for r in _c.execute("SELECT message_id FROM email_calendar_extractions").fetchall()} if auto_cal else set()
         # Urgency is handled by the built-in `check_email_urgency` task. Keep
         # this legacy poller path disabled so users don't get two independent
@@ -177,7 +181,7 @@ async def _auto_summarize_pass_single(days_back: int = 1, account_id: str | None
         # this per-iteration was making big inbox scans crawl. Used by the
         # urgency self-loop check below.
         try:
-            _self_self_addr = (_get_email_config(account_id).get("from_address") or "").strip().lower()
+            _self_self_addr = (_get_email_config(account_id, owner=owner).get("from_address") or "").strip().lower()
         except Exception:
             _self_self_addr = ""
 
@@ -316,9 +320,9 @@ async def _auto_summarize_pass_single(days_back: int = 1, account_id: str | None
                                 _c = _sql3.connect(SCHEDULED_DB)
                                 _c.execute("""
                                     INSERT OR REPLACE INTO email_summaries
-                                    (message_id, uid, folder, subject, sender, summary, model_used, created_at)
-                                    VALUES (?, ?, 'INBOX', ?, ?, ?, ?, ?)
-                                """, (message_id, uid.decode(), subject, sender, summary, model, datetime.utcnow().isoformat()))
+                                    (message_id, owner, uid, folder, subject, sender, summary, model_used, created_at)
+                                    VALUES (?, ?, ?, 'INBOX', ?, ?, ?, ?, ?)
+                                """, (message_id, cache_owner, uid.decode(), subject, sender, summary, model, datetime.utcnow().isoformat()))
                                 _c.commit()
                                 _c.close()
                                 _sum_existing.add(message_id)
@@ -349,9 +353,9 @@ async def _auto_summarize_pass_single(days_back: int = 1, account_id: str | None
                             _c = _sql3.connect(SCHEDULED_DB)
                             _c.execute("""
                                 INSERT OR REPLACE INTO email_ai_replies
-                                (message_id, uid, folder, reply, model_used, created_at)
-                                VALUES (?, ?, 'INBOX', ?, ?, ?)
-                            """, (message_id, uid.decode(), reply, model, datetime.utcnow().isoformat()))
+                                (message_id, owner, uid, folder, reply, model_used, created_at)
+                                VALUES (?, ?, ?, 'INBOX', ?, ?, ?)
+                            """, (message_id, cache_owner, uid.decode(), reply, model, datetime.utcnow().isoformat()))
                             _c.commit()
                             _c.close()
                             _reply_existing.add(message_id)
@@ -786,10 +790,10 @@ async def _auto_summarize_pass_single(days_back: int = 1, account_id: str | None
                                 _c = _sql3.connect(SCHEDULED_DB)
                                 _c.execute("""
                                     INSERT OR REPLACE INTO email_tags
-                                    (message_id, uid, folder, subject, sender, tags, spam_verdict,
+                                    (message_id, owner, uid, folder, subject, sender, tags, spam_verdict,
                                      spam_reason, moved_to, model_used, created_at)
-                                    VALUES (?, ?, 'INBOX', ?, ?, ?, ?, ?, ?, ?, ?)
-                                """, (message_id, uid.decode(), subject, sender,
+                                    VALUES (?, ?, ?, 'INBOX', ?, ?, ?, ?, ?, ?, ?, ?)
+                                """, (message_id, cache_owner, uid.decode(), subject, sender,
                                       json.dumps(tags), 1 if is_spam else 0,
                                       spam_reason, moved_to, model, datetime.utcnow().isoformat()))
                                 _c.commit()
@@ -858,9 +862,10 @@ def _scheduled_poll_once() -> dict:
         now_iso = datetime.utcnow().isoformat()
         conn = sqlite3.connect(SCHEDULED_DB)
         cols = [row[1] for row in conn.execute("PRAGMA table_info(scheduled_emails)").fetchall()]
+        owner_expr = "owner" if "owner" in cols else "'' AS owner"
         kind_expr = "odysseus_kind" if "odysseus_kind" in cols else "'scheduled' AS odysseus_kind"
         rows = conn.execute(f"""
-            SELECT id, to_addr, cc, bcc, subject, body, in_reply_to, references_hdr, attachments, account_id, {kind_expr}
+            SELECT id, to_addr, cc, bcc, subject, body, in_reply_to, references_hdr, attachments, account_id, {kind_expr}, {owner_expr}
             FROM scheduled_emails
             WHERE status = 'pending' AND send_at <= ?
         """, (now_iso,)).fetchall()
@@ -872,7 +877,8 @@ def _scheduled_poll_once() -> dict:
                 attachments = json.loads(r[8] or "[]")
                 row_account_id = r[9] if len(r) > 9 else None
                 odysseus_kind = r[10] if len(r) > 10 else "scheduled"
-                cfg = _get_email_config(row_account_id)
+                row_owner = r[11] if len(r) > 11 else ""
+                cfg = _get_email_config(row_account_id, owner=row_owner or "")
                 has_atts = bool(attachments)
                 if has_atts:
                     outer = MIMEMultipart("mixed")
@@ -909,7 +915,7 @@ def _scheduled_poll_once() -> dict:
 
                 # Append to local Sent folder
                 try:
-                    with _imap() as imap:
+                    with _imap(row_account_id, owner=row_owner or "") as imap:
                         sent_folder = _detect_sent_folder(imap)
                         imap.append(sent_folder, "\\Seen", None, outer.as_bytes())
                 except Exception as e:

@@ -6,8 +6,10 @@ import shutil
 import logging
 import asyncio
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, Form
+from fastapi import APIRouter, HTTPException, Form, Request
 from core.constants import BASE_DIR
+from core.middleware import require_admin
+from src.url_security import UnsafeURL, private_model_endpoints_allowed, validate_http_url
 
 logger = logging.getLogger(__name__)
 
@@ -137,8 +139,9 @@ def setup_embedding_routes():
         return result
 
     @router.post("/models/{model_name:path}/download")
-    async def download_model(model_name: str):
+    async def download_model(model_name: str, request: Request):
         """Download a fastembed model. Returns when complete."""
+        require_admin(request)
         try:
             from fastembed import TextEmbedding
         except ImportError:
@@ -194,8 +197,9 @@ def setup_embedding_routes():
         }
 
     @router.delete("/models/{model_name:path}")
-    def delete_model(model_name: str):
+    def delete_model(model_name: str, request: Request):
         """Delete a cached model."""
+        require_admin(request)
         if model_name == _active_model():
             raise HTTPException(400, "Cannot delete the active embedding model")
 
@@ -235,11 +239,16 @@ def setup_embedding_routes():
         }
 
     @router.post("/endpoint")
-    def set_endpoint(url: str = Form(...), model: str = Form("")):
+    def set_endpoint(request: Request, url: str = Form(...), model: str = Form("")):
         """Save a custom embedding endpoint URL."""
-        url = url.strip()
-        if not url:
-            raise HTTPException(400, "URL is required")
+        require_admin(request)
+        try:
+            url = validate_http_url(
+                url,
+                allow_private=private_model_endpoints_allowed(),
+            )
+        except UnsafeURL as exc:
+            raise HTTPException(400, str(exc))
 
         # Quick health check
         try:
@@ -286,8 +295,9 @@ def setup_embedding_routes():
         return {"success": True, "url": url, "model": model}
 
     @router.delete("/endpoint")
-    def clear_endpoint():
+    def clear_endpoint(request: Request):
         """Clear the custom endpoint and revert to local fastembed."""
+        require_admin(request)
         if os.path.exists(_ENDPOINT_FILE):
             os.remove(_ENDPOINT_FILE)
 

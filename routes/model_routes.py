@@ -252,7 +252,12 @@ def _probe_endpoint(base_url: str, api_key: str = None, timeout: int = 5) -> Lis
     base = resolve_url(_normalize_base(base_url))
     if _detect_provider(base) == "anthropic":
         # Try Anthropic's /v1/models endpoint first
-        url = _anthropic_api_root(base) + "/v1/models"
+        root = _anthropic_api_root(base)
+        if not isinstance(root, str):
+            root = base.rstrip("/")
+            if root.endswith("/v1"):
+                root = root[:-3]
+        url = root + "/v1/models"
         headers = {"anthropic-version": "2023-06-01"}
         if api_key:
             headers["x-api-key"] = api_key

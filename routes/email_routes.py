@@ -43,7 +43,7 @@ from routes.email_helpers import (
     _send_smtp_message,
     _imap_connect, _imap, _decode_header, _detect_sent_folder, _detect_drafts_folder,
     _extract_attachment_text, _list_attachments_from_msg,
-    _extract_attachment_to_disk, _extract_html, _extract_text,
+    _extract_attachment_to_disk, _safe_attachment_target_dir, _extract_html, _extract_text,
     _fetch_sender_thread_context, _pre_retrieve_context,
     _EMAIL_REPLY_SYS_PROMPT_BASE, _POOL_HOOKS,
     SendEmailRequest, ExtractStyleRequest,
@@ -57,7 +57,7 @@ ODYSSEUS_MAIL_ORIGIN = "odysseus-ui"
 
 
 def _email_tag_owner_aliases(account_id: str | None, owner: str = "") -> list[str]:
-    aliases = [owner or ""]
+    aliases = [owner] if owner else [""]
     try:
         from core.database import SessionLocal as _SL, EmailAccount as _EA
         db = _SL()
@@ -84,9 +84,11 @@ def _email_tag_owner_aliases(account_id: str | None, owner: str = "") -> list[st
     out = []
     for a in aliases:
         a = (a or "").strip()
+        if not a and owner:
+            continue
         if a not in out:
             out.append(a)
-    return out or [""]
+    return out or ([owner] if owner else [""])
 
 
 def _record_email_received_events(owner: str, account_id: str | None, folder: str, emails: list[dict]):
@@ -640,8 +642,8 @@ def setup_email_routes():
                         rows_t = _ct.execute(
                             "SELECT message_id, uid FROM email_tags "
                             "WHERE folder=? AND spam_verdict=1 "
-                            f"AND (owner IN ({_owner_ph}) OR owner IS NULL)",
-                            (folder, *_owner_aliases),
+                            f"AND (owner IN ({_owner_ph}) OR (? = '' AND owner IS NULL))",
+                            (folder, *_owner_aliases, owner or ""),
                         ).fetchall()
                         for mid, uid in rows_t:
                             if mid:
@@ -652,8 +654,8 @@ def setup_email_routes():
                         rows_t = _ct.execute(
                             "SELECT message_id, uid, tags FROM email_tags "
                             "WHERE folder=? AND tags IS NOT NULL AND tags != '' "
-                            f"AND (owner IN ({_owner_ph}) OR owner IS NULL)",
-                            (folder, *_owner_aliases),
+                            f"AND (owner IN ({_owner_ph}) OR (? = '' AND owner IS NULL))",
+                            (folder, *_owner_aliases, owner or ""),
                         ).fetchall()
                         for r in rows_t:
                             try:
@@ -730,8 +732,8 @@ def setup_email_routes():
                     _owner_ph = ",".join("?" * len(_owner_aliases))
                     rows = _c.execute(
                         f"SELECT uid, tags, spam_verdict FROM email_tags "
-                        f"WHERE folder=? AND (owner IN ({_owner_ph}) OR owner IS NULL) AND uid IN ({placeholders})",
-                        [folder, *_owner_aliases, *_uid_strs],
+                        f"WHERE folder=? AND (owner IN ({_owner_ph}) OR (? = '' AND owner IS NULL)) AND uid IN ({placeholders})",
+                        [folder, *_owner_aliases, owner or "", *_uid_strs],
                     ).fetchall()
                     for r in rows:
                         try:
@@ -793,9 +795,9 @@ def setup_email_routes():
                         _mid_ph = ",".join("?" * len(header_ids))
                         rows_m = _cm.execute(
                             f"SELECT message_id, tags, spam_verdict FROM email_tags "
-                            f"WHERE folder=? AND (owner IN ({_owner_ph_m}) OR owner IS NULL) "
+                            f"WHERE folder=? AND (owner IN ({_owner_ph_m}) OR (? = '' AND owner IS NULL)) "
                             f"AND message_id IN ({_mid_ph})",
-                            [folder, *_owner_aliases_m, *header_ids],
+                            [folder, *_owner_aliases_m, owner or "", *header_ids],
                         ).fetchall()
                         _cm.close()
                         for mid, tags_raw, spam_raw in rows_m:
@@ -893,9 +895,12 @@ def setup_email_routes():
                     import sqlite3 as _sql3
                     _c = _sql3.connect(SCHEDULED_DB)
                     placeholders = ",".join("?" * len(ids))
+                    _owner_aliases = _email_tag_owner_aliases(account_id, owner)
+                    _owner_ph = ",".join("?" * len(_owner_aliases))
                     rows = _c.execute(
-                        f"SELECT message_id, summary FROM email_summaries WHERE message_id IN ({placeholders})",
-                        ids,
+                        f"SELECT message_id, summary FROM email_summaries "
+                        f"WHERE owner IN ({_owner_ph}) AND message_id IN ({placeholders})",
+                        [*_owner_aliases, *ids],
                     ).fetchall()
                     _c.close()
                     by_id = {r[0]: r[1] for r in rows}
@@ -952,9 +957,12 @@ def setup_email_routes():
         """User override — mark email as not spam."""
         try:
             _c = _sql3.connect(SCHEDULED_DB)
+            _owner_aliases = _email_tag_owner_aliases(None, owner)
+            _owner_ph = ",".join("?" * len(_owner_aliases))
             _c.execute(
-                "UPDATE email_tags SET spam_verdict=0, spam_reason='' WHERE uid=?",
-                (uid,),
+                f"UPDATE email_tags SET spam_verdict=0, spam_reason='' "
+                f"WHERE uid=? AND owner IN ({_owner_ph})",
+                (uid, *_owner_aliases),
             )
             _c.commit()
             _c.close()
@@ -977,8 +985,12 @@ def setup_email_routes():
         ql = (q or "").strip().lower()
         try:
             conn = _sql3.connect(SCHEDULED_DB)
+            _owner_aliases = _email_tag_owner_aliases(None, owner)
+            _owner_ph = ",".join("?" * len(_owner_aliases))
             rows = conn.execute(
-                "SELECT sender FROM email_tags WHERE sender IS NOT NULL AND sender != ''"
+                f"SELECT sender FROM email_tags "
+                f"WHERE sender IS NOT NULL AND sender != '' AND owner IN ({_owner_ph})",
+                tuple(_owner_aliases),
             ).fetchall()
             conn.close()
             seen = {}
@@ -1160,21 +1172,26 @@ def setup_email_routes():
             try:
                 import sqlite3 as _sql3
                 _c = _sql3.connect(SCHEDULED_DB)
+                _owner_aliases = _email_tag_owner_aliases(account_id, owner)
+                _owner_ph = ",".join("?" * len(_owner_aliases))
                 _row = _c.execute(
-                    "SELECT summary FROM email_summaries WHERE message_id = ?",
-                    (message_id.strip(),),
+                    f"SELECT summary FROM email_summaries "
+                    f"WHERE message_id = ? AND owner IN ({_owner_ph})",
+                    (message_id.strip(), *_owner_aliases),
                 ).fetchone()
                 if _row:
                     cached_summary = _row[0]
                 _row2 = _c.execute(
-                    "SELECT reply FROM email_ai_replies WHERE message_id = ?",
-                    (message_id.strip(),),
+                    f"SELECT reply FROM email_ai_replies "
+                    f"WHERE message_id = ? AND owner IN ({_owner_ph})",
+                    (message_id.strip(), *_owner_aliases),
                 ).fetchone()
                 if _row2:
                     cached_ai_reply = _row2[0]
                 _row3 = _c.execute(
-                    "SELECT sig_start, quote_start, turns_json FROM email_boundaries WHERE message_id = ?",
-                    (message_id.strip(),),
+                    f"SELECT sig_start, quote_start, turns_json FROM email_boundaries "
+                    f"WHERE message_id = ? AND owner IN ({_owner_ph})",
+                    (message_id.strip(), *_owner_aliases),
                 ).fetchone()
                 cached_turns = None
                 cached_sender_sig = None
@@ -1184,8 +1201,9 @@ def setup_email_routes():
                 try:
                     if sender_addr:
                         _rs = _c.execute(
-                            "SELECT signature_text FROM sender_signatures WHERE from_address = ?",
-                            (sender_addr.lower().strip(),),
+                            f"SELECT signature_text FROM sender_signatures "
+                            f"WHERE from_address = ? AND owner IN ({_owner_ph})",
+                            (sender_addr.lower().strip(), *_owner_aliases),
                         ).fetchone()
                         if _rs and _rs[0]:
                             cached_sender_sig = _rs[0]
@@ -1291,7 +1309,7 @@ def setup_email_routes():
             msg = email_mod.message_from_bytes(raw)
 
             # Extract to a per-email folder
-            target_dir = ATTACHMENTS_DIR / f"{folder}_{uid}"
+            target_dir = _safe_attachment_target_dir(folder, uid)
             filepath = _extract_attachment_to_disk(msg, index, target_dir)
             if not filepath:
                 return {"error": f"Attachment index {index} not found"}
@@ -1326,7 +1344,7 @@ def setup_email_routes():
             raw = msg_data[0][1]
             msg = email_mod.message_from_bytes(raw)
 
-            target_dir = ATTACHMENTS_DIR / f"{folder}_{uid}"
+            target_dir = _safe_attachment_target_dir(folder, uid)
             filepath = _extract_attachment_to_disk(msg, index, target_dir)
             if not filepath:
                 return {"error": f"Attachment index {index} not found"}
@@ -1534,7 +1552,7 @@ def setup_email_routes():
             raw = msg_data[0][1]
             msg = email_mod.message_from_bytes(raw)
 
-            target_dir = ATTACHMENTS_DIR / f"{folder}_{uid}"
+            target_dir = _safe_attachment_target_dir(folder, uid)
             filepath = _extract_attachment_to_disk(msg, index, target_dir)
             if not filepath:
                 return {"error": f"Attachment index {index} not found"}
@@ -1869,10 +1887,11 @@ def setup_email_routes():
             conn = sqlite3.connect(SCHEDULED_DB)
             conn.execute("""
                 INSERT INTO scheduled_emails
-                (id, to_addr, cc, bcc, subject, body, in_reply_to, references_hdr, attachments, send_at, created_at, status, account_id, odysseus_kind)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+                (id, owner, to_addr, cc, bcc, subject, body, in_reply_to, references_hdr, attachments, send_at, created_at, status, account_id, odysseus_kind)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
             """, (
                 sid,
+                owner,
                 req.get("to", ""),
                 req.get("cc") or None,
                 req.get("bcc") or None,
@@ -1903,9 +1922,9 @@ def setup_email_routes():
             rows = conn.execute("""
                 SELECT id, to_addr, cc, subject, send_at, created_at, status, error
                 FROM scheduled_emails
-                WHERE status IN ('pending', 'failed')
+                WHERE status IN ('pending', 'failed') AND owner = ?
                 ORDER BY send_at ASC
-            """).fetchall()
+            """, (owner,)).fetchall()
             conn.close()
             return {"scheduled": [
                 {
@@ -1923,7 +1942,7 @@ def setup_email_routes():
         import sqlite3
         try:
             conn = sqlite3.connect(SCHEDULED_DB)
-            conn.execute("DELETE FROM scheduled_emails WHERE id = ? AND status = 'pending'", (sid,))
+            conn.execute("DELETE FROM scheduled_emails WHERE id = ? AND owner = ? AND status = 'pending'", (sid, owner))
             conn.commit()
             conn.close()
             return {"success": True}
@@ -2411,10 +2430,10 @@ def setup_email_routes():
                     _c = _sql3.connect(SCHEDULED_DB)
                     _c.execute("""
                         INSERT OR REPLACE INTO email_summaries
-                        (message_id, uid, folder, subject, sender, summary, model_used, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        (message_id, owner, uid, folder, subject, sender, summary, model_used, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, (
-                        mid, data.get("uid", ""), data.get("folder", ""),
+                        mid, owner, data.get("uid", ""), data.get("folder", ""),
                         subject, sender, content, model, datetime.utcnow().isoformat(),
                     ))
                     _c.commit()
@@ -2630,9 +2649,9 @@ def setup_email_routes():
                     _c = _sql3.connect(SCHEDULED_DB)
                     _c.execute("""
                         INSERT OR REPLACE INTO email_ai_replies
-                        (message_id, uid, folder, reply, model_used, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                    """, (message_id, source_uid, source_folder, reply, model, datetime.utcnow().isoformat()))
+                        (message_id, owner, uid, folder, reply, model_used, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, (message_id, owner, source_uid, source_folder, reply, model, datetime.utcnow().isoformat()))
                     _c.commit()
                     _c.close()
                 except Exception as e:
@@ -2693,9 +2712,12 @@ def setup_email_routes():
         import uuid as _uuid
         db = SessionLocal()
         try:
-            row = db.query(EmailAccount).filter(EmailAccount.is_default == True).first()  # noqa: E712
+            row = db.query(EmailAccount).filter(
+                EmailAccount.owner == owner,
+                EmailAccount.is_default == True,
+            ).first()  # noqa: E712
             if row is None:
-                row = EmailAccount(id=_uuid.uuid4().hex, name="Default", is_default=True, enabled=True)
+                row = EmailAccount(id=_uuid.uuid4().hex, owner=owner, name="Default", is_default=True, enabled=True)
                 db.add(row)
             field_map = {
                 "smtp_host": "smtp_host", "smtp_port": "smtp_port", "smtp_user": "smtp_user",

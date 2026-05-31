@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from core.database import SessionLocal, CalendarCal, CalendarEvent
 from src.auth_helpers import get_current_user
+from src.url_security import UnsafeURL, private_integration_urls_allowed, validate_http_url
 
 logger = logging.getLogger(__name__)
 
@@ -425,7 +426,13 @@ def setup_calendar_routes() -> APIRouter:
             prefs.pop("caldav", None)
             _save_for_user(owner, prefs)
             return {"ok": True, "cleared": True}
-        cfg["url"] = body.get("url", "").strip()
+        try:
+            cfg["url"] = validate_http_url(
+                body.get("url", ""),
+                allow_private=private_integration_urls_allowed(),
+            )
+        except UnsafeURL as exc:
+            raise HTTPException(400, str(exc))
         cfg["username"] = (body.get("username") or "").strip()
         # Preserve the stored password when the client sends an empty
         # one (edit form re-submitted without re-typing the password).
@@ -460,6 +467,13 @@ def setup_calendar_routes() -> APIRouter:
             pw = pw or (cfg.get("password") or "")
         if not (url and user and pw):
             return {"ok": False, "error": "Missing URL, username, or password"}
+        try:
+            url = validate_http_url(
+                url,
+                allow_private=private_integration_urls_allowed(),
+            )
+        except UnsafeURL as exc:
+            return {"ok": False, "error": str(exc)}
         import httpx
         propfind_body = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -467,7 +481,7 @@ def setup_calendar_routes() -> APIRouter:
             '</d:prop></d:propfind>'
         )
         try:
-            async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as cx:
+            async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as cx:
                 r = await cx.request(
                     "PROPFIND", url,
                     auth=(user, pw),

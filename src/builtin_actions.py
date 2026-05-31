@@ -446,7 +446,7 @@ async def action_summarize_emails(owner: str, **kwargs) -> Tuple[str, bool]:
     """Run one pass of email summary background processing."""
     try:
         from routes.email_pollers import _run_auto_summarize_once
-        result = await _run_auto_summarize_once(do_summary=True, do_reply=False)
+        result = await _run_auto_summarize_once(do_summary=True, do_reply=False, owner=owner)
         if not _result_has_work(result):
             raise TaskNoop(f"summarize: {result or 'no new emails'}")
         return result, True
@@ -459,7 +459,7 @@ async def action_draft_email_replies(owner: str, **kwargs) -> Tuple[str, bool]:
     """Run one pass of AI reply drafting."""
     try:
         from routes.email_pollers import _run_auto_summarize_once
-        result = await _run_auto_summarize_once(do_summary=False, do_reply=True)
+        result = await _run_auto_summarize_once(do_summary=False, do_reply=True, owner=owner)
         if not _result_has_work(result):
             raise TaskNoop(f"draft replies: {result or 'no new emails'}")
         return result, True
@@ -694,7 +694,7 @@ async def action_extract_email_events(owner: str, **kwargs) -> Tuple[str, bool]:
             # Hard wall-clock budget: 5 min total. Per-LLM call already has its own timeout.
             result = await _aio.wait_for(
                 _run_auto_summarize_once(
-                    do_summary=False, do_reply=False, do_calendar=True, days_back=3,
+                    do_summary=False, do_reply=False, do_calendar=True, days_back=3, owner=owner,
                 ),
                 timeout=300,
             )
@@ -729,9 +729,11 @@ async def action_mark_email_boundaries(owner: str, **kwargs) -> Tuple[str, bool]
         # Pull recent inbox UIDs + Message-IDs directly via IMAP (the
         # nested helpers in email_routes aren't importable, and this keeps
         # the action self-contained).
+        cache_owner = owner or ""
+
         def _pull_recent():
             results = []
-            conn = _imap_connect(None)
+            conn = _imap_connect(None, owner=cache_owner)
             try:
                 conn.select("INBOX", readonly=True)
                 status, data = conn.search(None, "ALL")
@@ -771,7 +773,8 @@ async def action_mark_email_boundaries(owner: str, **kwargs) -> Tuple[str, bool]
 
         c = _sql3.connect(SCHEDULED_DB)
         already = {r[0] for r in c.execute(
-            "SELECT message_id FROM email_boundaries"
+            "SELECT message_id FROM email_boundaries WHERE owner=?",
+            (cache_owner,),
         ).fetchall()}
         c.close()
 
@@ -786,7 +789,7 @@ async def action_mark_email_boundaries(owner: str, **kwargs) -> Tuple[str, bool]
             if not uid:
                 continue
             def _fetch_body(_uid):
-                conn = _imap_connect(None)
+                conn = _imap_connect(None, owner=cache_owner)
                 try:
                     conn.select("INBOX", readonly=True)
                     st, data = conn.fetch(_uid, "(BODY.PEEK[TEXT])")
@@ -884,9 +887,9 @@ async def action_mark_email_boundaries(owner: str, **kwargs) -> Tuple[str, bool]
                 c = _sql3.connect(SCHEDULED_DB)
                 c.execute(
                     "INSERT OR REPLACE INTO email_boundaries "
-                    "(message_id, uid, folder, sig_start, quote_start, model_used, created_at, turns_json) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (mid, str(uid), "INBOX", sig, quote, model, _dt.utcnow().isoformat(), turns_json),
+                    "(message_id, owner, uid, folder, sig_start, quote_start, model_used, created_at, turns_json) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (mid, cache_owner, str(uid), "INBOX", sig, quote, model, _dt.utcnow().isoformat(), turns_json),
                 )
                 c.commit()
                 c.close()
@@ -920,10 +923,12 @@ async def action_learn_sender_signatures(owner: str, **kwargs) -> Tuple[str, boo
         from src.endpoint_resolver import resolve_endpoint
         from src.llm_core import llm_call_async
 
+        cache_owner = owner or ""
+
         # 1. Pull recent UIDs + From headers cheaply (header-only fetch).
         def _pull_headers():
             results = []
-            conn = _imap_connect(None)
+            conn = _imap_connect(None, owner=cache_owner)
             try:
                 conn.select("INBOX", readonly=True)
                 status, data = conn.search(None, "ALL")
@@ -982,7 +987,8 @@ async def action_learn_sender_signatures(owner: str, **kwargs) -> Tuple[str, boo
             conn = _sql3.connect(SCHEDULED_DB)
             cached = {
                 r[0]: r[1] for r in conn.execute(
-                    "SELECT from_address, last_built_at FROM sender_signatures"
+                    "SELECT from_address, last_built_at FROM sender_signatures WHERE owner=?",
+                    (cache_owner,),
                 ).fetchall()
             }
             conn.close()
@@ -1013,7 +1019,7 @@ async def action_learn_sender_signatures(owner: str, **kwargs) -> Tuple[str, boo
 
             def _fetch_bodies(_msgs):
                 bodies = []
-                conn2 = _imap_connect(None)
+                conn2 = _imap_connect(None, owner=cache_owner)
                 try:
                     conn2.select("INBOX", readonly=True)
                     for mm in _msgs:
@@ -1092,9 +1098,9 @@ async def action_learn_sender_signatures(owner: str, **kwargs) -> Tuple[str, boo
                 conn = _sql3.connect(SCHEDULED_DB)
                 conn.execute(
                     "INSERT OR REPLACE INTO sender_signatures "
-                    "(from_address, signature_text, sample_count, last_built_at, model_used, source) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (addr, cached_sig, len(bodies), _dt.utcnow().isoformat(), model, "llm"),
+                    "(from_address, owner, signature_text, sample_count, last_built_at, model_used, source) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (addr, cache_owner, cached_sig, len(bodies), _dt.utcnow().isoformat(), model, "llm"),
                 )
                 conn.commit()
                 conn.close()
