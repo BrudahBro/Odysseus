@@ -142,8 +142,17 @@ ANTHROPIC_MODELS = [
 
 def _detect_provider(url: str) -> str:
     """Detect API provider from URL."""
-    if "anthropic.com" in (url or ""):
+    u = (url or "").lower()
+    if "anthropic.com" in u:
         return "anthropic"
+    if "opencode.ai/zen/go" in u:
+        return "opencode-go"
+    if "opencode.ai/zen" in u:
+        return "opencode-zen"
+    if "openrouter.ai" in u:
+        return "openrouter"
+    if "api.openai.com" in u:
+        return "openai"
     return "openai"
 
 
@@ -152,8 +161,10 @@ def _provider_label(url: str) -> str:
     u = (url or "").lower()
     if "anthropic.com" in u: return "Anthropic"
     if "api.x.ai" in u or "x.ai/" in u: return "xAI"
-    if "openai.com" in u: return "OpenAI"
+    if "api.openai.com" in u: return "OpenAI"
     if "openrouter.ai" in u: return "OpenRouter"
+    if "opencode.ai/zen/go" in u: return "OpenCode Go"
+    if "opencode.ai/zen" in u: return "OpenCode Zen"
     if "groq.com" in u: return "Groq"
     if "mistral.ai" in u: return "Mistral"
     if "deepseek.com" in u: return "DeepSeek"
