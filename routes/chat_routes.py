@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import time
 import logging
 from datetime import datetime
@@ -38,6 +39,57 @@ from routes.chat_helpers import (
 from src.action_intents import message_needs_tools as _message_needs_tools
 
 logger = logging.getLogger(__name__)
+
+
+def _auto_search_enabled() -> bool:
+    """Experimental 'Auto-search' setting (default off). When on, plain chat is
+    allowed to use the web_search tool so the MODEL can decide to search."""
+    try:
+        from src.settings import get_setting
+        return bool(get_setting("auto_web_search", False))
+    except Exception:
+        return False
+
+
+# Explicit "go search" requests — the strongest signal. If the user literally
+# asks to search/look it up/google it, give the model the tool no matter the
+# topic ("minimax m3? search it up" has no topic keyword but is a clear ask).
+_EXPLICIT_SEARCH_RE = re.compile(
+    r"\b("
+    r"search (?:it|that|this|for|the web|online|up)|"
+    r"look (?:it|that|this) up|look up\b|look into\b|"
+    r"google (?:it|that|this)?|web ?search|"
+    r"can you (?:search|look it up|google)|"
+    r"find out|check online|check the web|see if .+ (?:online|on the web)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+# Cheap signals that a message MIGHT need current/external info — used only to
+# decide whether to give the model the web_search tool (it still decides whether
+# to actually call it). Deliberately broad: a false positive just means the tool
+# is available and unused; a miss means the model can't search even if it should.
+_SEARCH_WORTHY_RE = re.compile(
+    r"\b("
+    r"latest|recent|current|currently|today|tonight|tomorrow|yesterday|"
+    r"now|right now|this (?:week|month|year|morning)|"
+    r"news|update|updates|breaking|release[ds]?|launch(?:ed|es)?|announce[ds]?|"
+    r"price|prices|cost|stock|weather|forecast|score|results?|"
+    r"who is|who's|what is the latest|how much (?:is|does)|"
+    r"still (?:alive|around|working|available)|"
+    r"\d{4}|version|changelog"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_search_worthy(text: str) -> bool:
+    """Heuristic: does this message plausibly need fresh/external facts, OR did
+    the user explicitly ask to search? Explicit requests always qualify."""
+    t = (text or "").strip()
+    if not t or len(t) > 4000:
+        return False
+    return bool(_EXPLICIT_SEARCH_RE.search(t) or _SEARCH_WORTHY_RE.search(t))
 
 # Track active streams for partial-save safety net
 _active_streams: Dict[str, dict] = {}
@@ -253,6 +305,16 @@ def setup_chat_routes(
             chat_mode = "agent"
             auto_escalated = True
             logger.info("chat→agent auto-escalation: message matched tool-intent pattern")
+        # Auto-search (experimental): when on, also promote plain chat to the
+        # tool-capable path for messages that look like they need current/
+        # external facts, so the model can call web_search itself. The keyword
+        # check is deliberately cheap (no extra LLM call) — the MODEL still makes
+        # the final call on whether to actually search once it has the tool.
+        elif (chat_mode == "chat" and isinstance(message, str)
+              and _auto_search_enabled() and _looks_search_worthy(message)):
+            chat_mode = "agent"
+            auto_escalated = True
+            logger.info("chat→agent auto-escalation: auto-search (message looks search-worthy)")
         active_doc_id = form_data.get("active_doc_id", "").strip()
         logger.info(f"[doc-inject] chat_mode={chat_mode}, active_doc_id={active_doc_id!r}")
 
@@ -387,7 +449,12 @@ def setup_chat_routes(
         disabled_tools = set()
         if str(allow_bash).lower() != "true":
             disabled_tools.add("bash")
-        if str(allow_web_search).lower() != "true":
+        # Auto-search (experimental, opt-in): when on, leave web_search available
+        # even if the per-message toggle is off, so the MODEL decides whether to
+        # search (it calls the tool mid-answer when it needs current facts) —
+        # rather than the user toggling search by hand. This mirrors how the tool
+        # already works in agent mode; we just stop force-disabling it here.
+        if str(allow_web_search).lower() != "true" and not _auto_search_enabled():
             disabled_tools.add("web_search")
             disabled_tools.add("web_fetch")
 
