@@ -64,20 +64,45 @@
 }
 
 :root.light {
-  --bg: #f5f5f5;
-  --fg: #2b2b2b;
-  --panel: #fff;
-  --border: #bbb;
-  --hl-bg: #f9f9f9;
-  --hl-fg: #2b2b2b;
-  --hl-keyword: #7928a1;
-  --hl-string: #986801;
-  --hl-comment: #6a737d;
-  --hl-function: #005cc5;
-  --hl-number: #986801;
-  --hl-builtin: #0070a0;
-  --hl-variable: #383a42;
-  --hl-params: #4a4f5c;
+  /* Core palette */
+  --bg: #f8f9fa;
+  --fg: #1a1a2e;
+  --panel: #ffffff;
+  --border: #d1d5db;
+  --red: #dc2626;
+  --green: #16a34a;
+  --warn: #d97706;
+
+  /* Syntax highlighting */
+  --hl-bg: #f1f5f9;
+  --hl-fg: #1a1a2e;
+  --hl-keyword: #7c3aed;
+  --hl-string: #059669;
+  --hl-comment: #6b7280;
+  --hl-function: #2563eb;
+  --hl-number: #d97706;
+  --hl-builtin: #0891b2;
+  --hl-variable: #374151;
+  --hl-params: #4b5563;
+
+  /* Semantic colors */
+  --color-error: #dc2626;
+  --color-error-light: #fca5a5;
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-danger: #b91c1c;
+  --color-recording: #dc2626;
+  --color-recording-hover: #b91c1c;
+  --color-muted: #6b7280;
+  --color-muted-alt: #9ca3af;
+  --color-accent: #2563eb;
+  --color-agent-active: #16a34a;
+  --color-brand-blue: #2563eb;
+  --color-blind-orange: #ea580c;
+  --color-save-green: #16a34a;
+  --color-link-hover: #1d4ed8;
+  --color-subheader: #6b7280;
+  --accent-warm: #d97706;
 }
 
 /* ── Reset & Base ── */
@@ -92,6 +117,49 @@ body {
   height: 100%;
   height: 100dvh; /* dynamic viewport height — adapts when mobile keyboard opens */
   overflow: hidden;
+}
+
+/* ── Premium Polish: Selection, Focus, Elevation ── */
+
+/* Text selection — uses brand accent for a premium feel */
+::selection {
+  background: color-mix(in srgb, var(--brand-color, var(--red)) 30%, transparent);
+  color: var(--fg);
+}
+
+/* Focus ring — visible only on keyboard focus, not mouse clicks.
+   Uses a subtle glow that respects the brand accent color. */
+:focus-visible {
+  outline: 2px solid var(--brand-color, var(--red));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+/* Suppress the default focus ring on mouse-driven interactions */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Card / panel elevation system.
+   Apply .elevation-1 through .elevation-3 for increasing depth.
+   Shadows use the background color's darker variant so they work
+   across every theme without hardcoding a shadow color. */
+.elevation-1 {
+  box-shadow: 0 1px 3px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.08);
+}
+.elevation-2 {
+  box-shadow: 0 4px 6px rgba(0,0,0,0.15), 0 2px 4px rgba(0,0,0,0.10);
+}
+.elevation-3 {
+  box-shadow: 0 10px 25px rgba(0,0,0,0.22), 0 4px 10px rgba(0,0,0,0.12);
+}
+
+/* Subtle hover lift — use on cards/panels that should feel tactile */
+.hover-lift {
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.hover-lift:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.18);
 }
 
 /* Self-hosted Fira Code font */
@@ -136,11 +204,11 @@ html {
 
 :root.density-compact { font-size: 13px; }
 :root.density-compact .msg { padding: 6px 10px; margin-bottom: 4px; }
-:root.density-compact .list-item { padding: 4px 8px; }
+:root.density-compact .list-item { padding: 3px 8px; }
 :root.density-compact .sidebar .section { padding: 0; }
 :root.density-spacious { font-size: 16px; }
 :root.density-spacious .msg { padding: 14px 18px; margin-bottom: 12px; }
-:root.density-spacious .list-item { padding: 8px 12px; }
+:root.density-spacious .list-item { padding: 10px 12px; }
 :root.density-spacious .sidebar .section { padding: 0; }
 
 /* ── Background Patterns ── */
@@ -738,6 +806,18 @@ body.bg-pattern-sparkles {
     }
     .icon-rail-btn:hover { opacity: 1; background: color-mix(in srgb, var(--accent) 12%, transparent); }
     .icon-rail-btn.active-section { opacity: 1; background: color-mix(in srgb, var(--color-accent) 15%, transparent); }
+    /* Von Restorff Effect: the New Chat action is visually distinct from
+       navigation destinations. Higher default opacity + subtle border makes
+       it read as "button" not "tab" — the user's eye finds it first. */
+    .icon-rail-btn.rail-new-chat {
+      opacity: 0.7;
+      border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+    }
+    .icon-rail-btn.rail-new-chat:hover {
+      opacity: 1;
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 18%, transparent);
+    }
     /* Unified "minimized" indicator for any rail/sidebar button whose modal is held open */
     .rail-minimized { position: relative; }
     .rail-minimized::after {
@@ -1085,7 +1165,14 @@ body.bg-pattern-sparkles {
     }
     #rail-admin,
     #rail-settings { color: var(--fg); }
-    .rail-separator { width: 20px; height: 1px; background: var(--border); margin: 4px auto; }
+    /* Miller's Law: chunk rail icons into groups of 5-7.
+       Separators create visual "chunks" so users scan groups, not 16 individual icons. */
+    .rail-separator {
+      width: 24px;
+      height: 1px;
+      background: color-mix(in srgb, var(--border) 50%, transparent);
+      margin: 6px auto;
+    }
     .rail-dynamic {
       position: relative;
     }
@@ -1595,7 +1682,7 @@ body.bg-pattern-sparkles {
       display: flex;
       gap: 6px;
       align-items: center;
-      padding: 3px 8px;
+      padding: 6px 8px;
       margin: 0;
       border-radius: 4px;
       border: none;
@@ -2108,9 +2195,10 @@ body.bg-pattern-sparkles {
       flex-direction: column;
       gap: 8px;
       max-width: 800px;
-      margin-left: auto;
-      margin-right: auto;
+      margin: 0 auto 12px auto;
       width: 100%;
+      /* Smooth focus transition — the bar "wakes up" when the user starts typing */
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
     }
     .chat-input-top {
       width: 100%;
@@ -2160,9 +2248,17 @@ body.bg-pattern-sparkles {
       color: var(--fg);
       min-height: 24px;
       max-height: 200px;
-      padding: 0;
+      /* right padding clears the absolutely-positioned model picker button
+         so typed text never flows behind it */
+      padding: 0 110px 0 0;
       font-family: inherit;
       transition: height 0.12s ease-out;
+    }
+    /* Norman's Feedback: the chat bar glows subtly when the textarea is focused,
+       signaling "I'm ready for input" without overwhelming the eye. */
+    .chat-input-bar:focus-within {
+      border-color: color-mix(in srgb, var(--brand-color, var(--red)) 45%, var(--input-border, var(--border)));
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-color, var(--red)) 12%, transparent);
     }
     .chat-input-bar textarea#message::placeholder {
       color: color-mix(in srgb, var(--fg) 35%, transparent);
@@ -2207,13 +2303,17 @@ body.bg-pattern-sparkles {
       position: relative;
       z-index: 1;
     }
+    /* Gestalt Proximity: dividers separate action-toggles (web/bash) from
+       status-indicators (RAG/research/group) — two distinct groups.
+       Thicker and taller than before so the grouping reads instantly. */
     .input-divider {
       width: 1px;
-      height: 16px;
+      height: 20px;
       background: var(--border);
-      opacity: 0.4;
-      margin: 0 2px;
+      opacity: 0.35;
+      margin: 0 5px;
       flex-shrink: 0;
+      align-self: center;
     }
     .chat-input-right {
       display: flex;
@@ -2227,13 +2327,17 @@ body.bg-pattern-sparkles {
       color: var(--fg);
       opacity: 0.5;
       cursor: pointer;
-      padding: 6px;
+      padding: 9px;
       border-radius: 8px;
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: opacity 0.15s, background 0.15s, color 0.15s;
+      transition: opacity 0.15s, background 0.15s, color 0.15s, transform 0.12s ease;
       position: relative;
+      /* Fitts's Law: minimum 36px touch target on desktop, 44px on mobile.
+         With 18px SVG icons and 9px padding, each button is 36×36. */
+      min-width: 36px;
+      min-height: 36px;
     }
     .input-icon-btn:hover {
       opacity: 0.8;
@@ -2243,7 +2347,15 @@ body.bg-pattern-sparkles {
     .input-icon-btn.expanded {
       opacity: 1;
       color: var(--fg);
-      background: color-mix(in srgb, var(--fg) 9%, transparent);
+      background: color-mix(in srgb, var(--fg) 12%, transparent);
+      /* Norman's Feedback: active toggles need a tangible "pressed" feel.
+         A subtle ring + deeper background makes state change undeniable. */
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 15%, transparent);
+    }
+    /* Active tools with accent color get a stronger signal */
+    .input-icon-btn.active.tool-indicator {
+      background: color-mix(in srgb, var(--red) 18%, transparent);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 30%, transparent);
     }
     /* While the menu is open the chevron stays in its highlighted state
        — don't run the opacity fade transition so we never flash from
@@ -2277,6 +2389,25 @@ body.bg-pattern-sparkles {
     /* Character indicator — hide name text below 768px, icon always visible */
     @media (max-width: 768px) {
       #character-indicator-name { display: none !important; }
+      /* Fitts's Law + Krug: 44px minimum touch targets on mobile.
+         Override the desktop 36px to meet accessibility standards. */
+      .input-icon-btn {
+        padding: 11px;
+        min-width: 44px;
+        min-height: 44px;
+        border-radius: 10px;
+      }
+      .send-btn {
+        min-width: 44px;
+        width: 44px;
+        height: 44px !important;
+        border-radius: 12px;
+      }
+      /* Larger dividers on mobile for clear group separation */
+      .input-divider {
+        height: 24px;
+        margin: 0 6px;
+      }
     }
 
     /* Document indicator — hidden by default, shown when docs exist */
@@ -2313,18 +2444,22 @@ body.bg-pattern-sparkles {
       background: var(--send-btn-bg, var(--red));
       color: #fff;
       border: none;
-      border-radius: 8px;
-      min-width: 32px;
-      width: 32px;
-      height: 32px !important;
+      border-radius: 10px;
+      /* Fitts's Law: primary action must be the easiest target to hit.
+         38×38 on desktop, 44×44 on mobile — the largest button in the bar. */
+      min-width: 38px;
+      width: 38px;
+      height: 38px !important;
       padding: 0;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: background 0.25s, border-color 0.25s, color 0.25s, width 0.3s cubic-bezier(0.34, 1, 0.64, 1), padding 0.3s, border-radius 0.3s, opacity 0.1s;
+      transition: background 0.25s, border-color 0.25s, color 0.25s, width 0.3s cubic-bezier(0.34, 1, 0.64, 1), padding 0.3s, border-radius 0.3s, opacity 0.1s, transform 0.12s ease;
       flex-shrink: 0;
       overflow: hidden;
+      /* Krug's "Make clickable things obvious": subtle glow on the primary CTA */
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--send-btn-bg, var(--red)) 15%, transparent);
     }
     /* Instant feedback while the send handler is spinning up before streaming begins */
     .send-btn.send-pending {
@@ -4514,6 +4649,185 @@ body.bg-pattern-sparkles {
         transform: scale(1);
       }
     }
+
+    /* ── Skeleton Loading ──
+     *
+     * Shimmer skeletons for perceived performance. Use .skeleton-text for
+     * inline text placeholders, .skeleton-block for card/panel placeholders,
+     * and .skeleton-avatar for circular avatar placeholders.
+     *
+     * The shimmer animation runs on ::after pseudo-elements with a
+     * translucent gradient that sweeps left-to-right across the skeleton.
+     */
+    .skeleton {
+      background: color-mix(in srgb, var(--fg) 8%, transparent);
+      border-radius: 6px;
+      position: relative;
+      overflow: hidden;
+      pointer-events: none;
+      user-select: none;
+    }
+    .skeleton::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        color-mix(in srgb, var(--fg) 6%, transparent) 30%,
+        color-mix(in srgb, var(--fg) 12%, transparent) 50%,
+        color-mix(in srgb, var(--fg) 6%, transparent) 70%,
+        transparent 100%
+      );
+      animation: skeleton-shimmer 1.8s ease-in-out infinite;
+    }
+    @keyframes skeleton-shimmer {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(100%); }
+    }
+    .skeleton-text {
+      height: 0.85em;
+      margin-bottom: 0.5em;
+      border-radius: 4px;
+    }
+    .skeleton-text:last-child { width: 60%; }
+    .skeleton-block {
+      height: 60px;
+      margin-bottom: 8px;
+    }
+    .skeleton-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .skeleton-message {
+      display: flex;
+      gap: 12px;
+      padding: 14px 18px;
+      margin-bottom: 8px;
+      align-items: flex-start;
+    }
+    .skeleton-message .skeleton-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+    /* Chat skeleton — row of message placeholders */
+    .chat-skeleton {
+      padding: 16px 0;
+    }
+    /* Session list skeleton */
+    .session-skeleton {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 8px;
+    }
+    .session-skeleton .skeleton {
+      height: 32px;
+      border-radius: 6px;
+      margin-bottom: 2px;
+    }
+
+    /* ── Empty States ──
+     *
+     * Consistent empty-state pattern: icon → heading → description → action.
+     * Use .empty-state for full-container emptiness (centered, padded) and
+     * .empty-state-inline for inline/list emptiness.
+     */
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 48px 24px;
+      gap: 12px;
+      min-height: 200px;
+    }
+    .empty-state-icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: color-mix(in srgb, var(--fg) 5%, transparent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      color: color-mix(in srgb, var(--fg) 25%, transparent);
+      margin-bottom: 4px;
+    }
+    .empty-state-heading {
+      font-size: 14px;
+      font-weight: 600;
+      color: color-mix(in srgb, var(--fg) 70%, transparent);
+      margin: 0;
+    }
+    .empty-state-description {
+      font-size: 12px;
+      color: color-mix(in srgb, var(--fg) 40%, transparent);
+      max-width: 280px;
+      line-height: 1.5;
+      margin: 0;
+    }
+    .empty-state-action {
+      margin-top: 8px;
+      padding: 8px 18px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel);
+      color: var(--fg);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      font-family: inherit;
+    }
+    .empty-state-action:hover {
+      border-color: var(--accent, var(--red));
+      color: var(--accent, var(--red));
+      transform: translateY(-1px);
+      box-shadow: 0 2px 8px color-mix(in srgb, var(--accent, var(--red)) 15%, transparent);
+    }
+    /* Inline empty for lists (sessions, documents, etc.) */
+    .empty-state-inline {
+      padding: 24px 16px;
+      text-align: center;
+      font-size: 11px;
+      color: color-mix(in srgb, var(--fg) 35%, transparent);
+      font-style: italic;
+    }
+
+    /* ── Unified Close Button ──
+     *
+     * One consistent close button for modals, popups, toasts, and panels.
+     * Replace ad-hoc ✖/✕/× spans with <button class="close-btn">.
+     */
+    .close-btn {
+      background: none;
+      border: none;
+      color: color-mix(in srgb, var(--fg) 45%, transparent);
+      cursor: pointer;
+      padding: 6px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      line-height: 1;
+      transition: all 0.12s ease;
+      flex-shrink: 0;
+      font-family: inherit;
+    }
+    .close-btn:hover {
+      color: var(--fg);
+      background: color-mix(in srgb, var(--fg) 8%, transparent);
+    }
+    .close-btn:active {
+      transform: scale(0.92);
+    }
     /* Modal styling */
     .modal {
       position:fixed;
@@ -4619,7 +4933,7 @@ body.bg-pattern-sparkles {
       background:var(--bg);
       color:var(--fg);
       border:1px solid var(--fg);
-      font-size:12px;
+      font-size:14px;
       width:24px;
       height:24px;
       padding:0;
@@ -4630,7 +4944,6 @@ body.bg-pattern-sparkles {
       text-indent:0;
       cursor:pointer;
       border-radius:4px;
-      line-height:1;
       flex-shrink:0;
     }
     .close-btn:hover,
@@ -7987,6 +8300,27 @@ body.hide-thinking .thinking-section { display: none !important; }
   transition: all 0.3s ease;
 }
 
+
+/* Agentic transparency (Wattenberger, Anthropic, LangChain):
+   Active thinking sections get a breathing left-border pulse — the user
+   sees the agent working. Completed sections settle into a quieter
+   green-tinted state — the user sees the work is done. */
+.thinking-section.thinking-active {
+  border-left: 3px solid var(--red) !important;
+  animation: thinking-active-pulse 2.5s ease-in-out infinite;
+}
+@keyframes thinking-active-pulse {
+  0%, 100% { border-left-color: color-mix(in srgb, var(--red) 60%, transparent); }
+  50%      { border-left-color: var(--red); }
+}
+.thinking-section.thinking-done {
+  border-left-color: color-mix(in srgb, var(--color-success, #4caf50) 50%, transparent) !important;
+  opacity: 0.85;
+}
+.thinking-section.thinking-done .thinking-header {
+  color: color-mix(in srgb, var(--color-success, #4caf50) 70%, var(--fg));
+}
+
 .thinking-header {
   display: flex;
   align-items: center;
@@ -8599,6 +8933,37 @@ body.hide-thinking .thinking-section { display: none !important; }
   font-size: 12px;
   letter-spacing: 0.5px;
 }
+	/* Dead Air Elimination (Wattenberger, Anthropic, LangChain):
+	   The thinking indicator must feel ALIVE from the instant it appears.
+	   A graceful entrance + subtle background tells the user "I'm working
+	   on it" without a word. Combined with the JS _showThinkingSpinner
+	   (which fires with tool-specific labels like "Searching" or "Running"),
+	   this turns dead air into a trust-building progress signal. */
+	.agent-thinking-dots {
+	  animation: think-enter 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+	}
+	@keyframes think-enter {
+	  from { opacity: 0; transform: translateY(6px); }
+	  to   { opacity: 1; transform: translateY(0); }
+	}
+	.agent-thinking-dots .body {
+	  padding: 8px 16px;
+	  border-radius: 8px;
+	  background: color-mix(in srgb, var(--red) 3%, transparent);
+	  border-left: 2px solid color-mix(in srgb, var(--red) 25%, transparent);
+	}
+	/* Tool-call badge — scannable label even when thinking section is collapsed */
+	.thinking-header-left .tool-badge {
+	  font-size: 0.75em;
+	  padding: 1px 6px;
+	  border-radius: 4px;
+	  background: color-mix(in srgb, var(--red) 12%, transparent);
+	  color: var(--red);
+	  font-weight: 600;
+	  letter-spacing: 0.3px;
+	  text-transform: uppercase;
+	  flex-shrink: 0;
+	}
 
 .agent-tool-output[open] {
   background: color-mix(in srgb, var(--red) 6%, transparent);
@@ -34357,4 +34722,7 @@ body.theme-frosted .modal {
   color: var(--fg);
   background-color: color-mix(in srgb, var(--accent, var(--red)) 10%, transparent);
   transform: translateX(1px);
+}
+  0%, 100% { border-left-color: color-mix(in srgb, var(--red) 60%, transparent); }
+  50%      { border-left-color: var(--red); }
 }
