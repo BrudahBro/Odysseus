@@ -219,7 +219,11 @@
   <link rel="modulepreload" href="/static/js/ui.js">
   <link rel="modulepreload" href="/static/js/sessions.js">
   <link rel="modulepreload" href="/static/js/markdown.js">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content, viewport-fit=cover" />
+  <!-- maximum-scale=1 caps the layout viewport at 1×, which suppresses iOS
+       Safari's auto-zoom when focusing a sub-16px text field. Capping it
+       statically (vs. toggling it on focus) avoids the brief zoom-in/snap-back
+       flash, and keeps the app's compact input type scale intact. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, interactive-widget=resizes-content, viewport-fit=cover" />
 </head>
 <body>
   <!-- Loading overlay — hides all flashing until app is ready -->
