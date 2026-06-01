@@ -1,25 +1,35 @@
-# Odysseus
+# <img src="./media/icon.png" alt="Odysseus" width="28" height="28"> Odysseus
 ───────────────────────────────────────────────
- ⊹ ࣪ ˖ ૮( ˶ᵔ ᵕ ᵔ˶ )っ  Odysseus vers. 1.0
+
+Odysseus vers. 1.0
+⊹ ࣪ ˖ ૮( ˶ᵔ ᵕ ᵔ˶ )っ
+
 ───────────────────────────────────────────────
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-4a5568.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-2b6cb0.svg)](pyproject.toml)
+[![JavaScript](https://img.shields.io/badge/javascript-ES2023-b7791f.svg)](static/)
+[![Docker](https://img.shields.io/badge/docker-ready-2c7a7b.svg)](Dockerfile)
 
 ![Odysseus](docs/odysseus.jpg)
 
 A self-hosted AI workspace -- meant to be the self-hosted version of the UI experience you get from ChatGPT and Claude. But with more jank and fun. Running on your own hardware, with your own data -- local-first, privacy-first, and no trojan.
 
 ## Features
-  - **Chat** -- chat with any local model or API; adding them is super simple.<br>　<sub>vLLM · llama.cpp · Ollama · OpenRouter · OpenAI</sub>
-  - **Agent** -- hand it tools and let it run the whole task itself.<br>　<sub>built on [opencode](https://github.com/anomalyco/opencode) · MCP · web · files · shell · skills · memory</sub>
-  - **Cookbook** -- Scans your hardware, recommends models, click to download and serve.. easy!<br>　<sub>built on [llmfit](https://github.com/AlexsJones/llmfit) · VRAM-aware · GGUF / FP8 / AWQ · fit scoring · vLLM / llama.cpp serving</sub>
-  - **Deep Research** -- multi-step runs that gather, read, and synthesize sources into a nice visual report.<br>　<sub>adapted from [Tongyi DeepResearch](https://github.com/Alibaba-NLP/DeepResearch)</sub>
-  - **Compare** -- a fun tool to compare models side by side. Test completely blind, no bias!<br>　<sub>multi-model · blind test · synthesis</sub>
-  - **Documents** -- YOU write the text, AI is there to assist, not the opposite.<br>　<sub>multi-tab editor · markdown · HTML · CSV · syntax highlighting · AI edits · suggestions</sub>
-  - **Memory / Skills** -- Persistent memory and skills, your agent evolves over time as it better understands you and your tasks!<br>　<sub>ChromaDB · fastembed (ONNX) · vector + keyword retrieval · import/export</sub>
-  - **Email** -- IMAP/SMTP inbox with AI triage built in: urgency reminders, auto-tag, auto-summary, auto-reply drafts, auto-spam.<br>　<sub>IMAP · SMTP · per-account routing · CalDAV-aware</sub>
-  - **Notes & Tasks** -- Quick notes with reminders, a todo list, and scheduled tasks the agent can act on.<br>　<sub>note pings · checklist · cron-style tasks · ntfy / browser / email channels</sub>
-  - **Calendar** -- Local-first calendar with CalDAV sync to Radicale / Nextcloud / Apple / Fastmail.<br>　<sub>CalDAV pull · .ics import/export · per-calendar colors · agent-aware</sub>
-  - **Works on mobile** -- looks and runs great on your phone, not just desktop.<br>　<sub>responsive · installable (PWA) · touch gestures</sub>
-  - **Extras** -- more to explore, happy if you give it a go!<br>　<sub>image editor · theme editor · file uploads (vision + PDF) · web search · presets · sessions · 2FA</sub>
+| Area | What it does | Integrations |
+|---|---|---|
+| Chat | Chat with local models or hosted APIs. | vLLM, llama.cpp, Ollama, OpenRouter, OpenAI |
+| Agent | Give the assistant tools and let it work through tasks. | opencode, MCP, web, files, shell, skills, memory |
+| Cookbook | Scan hardware, choose models, download them, and launch serving. | llmfit, GGUF, FP8, AWQ, vLLM, llama.cpp |
+| Deep Research | Gather sources, read them, and synthesize a visual report. | Adapted from Tongyi DeepResearch |
+| Compare | Blind side-by-side model comparison and synthesis. | Multi-model judging, hidden labels |
+| Documents | Write first, with AI available for edits and suggestions. | Markdown, HTML, CSV, syntax highlighting |
+| Memory / Skills | Persistent context, skills, and retrieval for agent workflows. | ChromaDB, fastembed, vector and keyword retrieval |
+| Email | IMAP/SMTP inbox with triage, summaries, tags, and reply drafts. | IMAP, SMTP, per-account routing |
+| Notes & Tasks | Notes, reminders, to-dos, and scheduled agent tasks. | ntfy, browser notifications, email channels |
+| Calendar | Local-first calendar with CalDAV sync. | Radicale, Nextcloud, Apple, Fastmail |
+| Mobile | Responsive, touch-friendly app experience. | PWA install, touch gestures |
+| Extras | Tools for media, search, presets, sessions, and account security. | Image editor, theme editor, uploads, web search, 2FA |
 
 ## Demo
 A full, hover-to-play tour lives on the landing page (`docs/index.html`).
@@ -28,15 +38,29 @@ A full, hover-to-play tour lives on the landing page (`docs/index.html`).
 <summary>Screenshots / clips</summary>
 
 ### Chat & Agents
-![Chat & Agents](docs/chat.gif)
+<p align="center">
+  <img src="docs/chat.gif" alt="Chat & Agents">
+</p>
+
 ### Deep Research
-![Deep Research](docs/research.gif)
+<p align="center">
+  <img src="docs/research.gif" alt="Deep Research">
+</p>
+
 ### Compare
-![Compare](docs/compare.gif)
+<p align="center">
+  <img src="docs/compare.gif" alt="Compare">
+</p>
+
 ### Documents
-![Documents](docs/document.gif)
+<p align="center">
+  <img src="docs/document.gif" alt="Documents">
+</p>
+
 ### Notes & Tasks
-![Notes & Tasks](docs/notes.gif)
+<p align="center">
+  <img src="docs/notes.gif" alt="Notes & Tasks">
+</p>
 
 </details>
 
@@ -46,12 +70,7 @@ Defaults work out of the box: clone, run, then configure models/search/email
 inside **Settings**. Only edit `.env` for deployment-level overrides like
 `APP_PORT`, `AUTH_ENABLED`, `DATABASE_URL`, or a pre-seeded admin password.
 
-On first setup, Odysseus creates an admin account (`admin` unless
-`ODYSSEUS_ADMIN_USER` is set) and prints a temporary password in the terminal.
-For Docker installs, the same line is in `docker compose logs odysseus`.
-Use that for the first login, then change it in **Settings**.
-
-Contributing? See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, testing, and
+Contributing? See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for setup, testing, and
 pull request guidelines.
 
 ### Docker (recommended)
@@ -220,7 +239,7 @@ For a LAN-only Tailscale deployment, Caddy + [tailscale-cert](https://caddyserve
 ## Contributing
 Help is welcome. The best entry points are fresh-install testing, provider setup
 bugs, mobile/editor polish, docs, and small focused refactors. See
-[ROADMAP.md](ROADMAP.md) for the current help-wanted list.
+[docs/ROADMAP.md](docs/ROADMAP.md) for the current help-wanted list.
 
 ## Configuration
 Most setup is done inside the app with `/setup` or **Settings**. Use `.env`
@@ -279,7 +298,8 @@ All user data lives in `data/` (gitignored): `app.db` (sessions, messages, docum
 </a>
 
 ## License
-MIT -- see [LICENSE](LICENSE) and [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md).
+MIT -- see [LICENSE](LICENSE), [docs/LICENSE.md](docs/LICENSE.md), and
+[docs/ACKNOWLEDGMENTS.md](docs/ACKNOWLEDGMENTS.md).
 
 ```
                                   |
