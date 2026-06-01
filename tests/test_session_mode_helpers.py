@@ -14,47 +14,44 @@ that a mid-operation DB error neither raises out of the helper nor leaks the
 connection. The error-path cases fail against the old close()-inside-try
 pattern.
 """
-import os
-import sys
+import ast
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Generator
 from unittest.mock import MagicMock
 
-os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 
-# Keep the global database/sqlalchemy mock states if present, to restore later.
-_orig_sys_modules = {}
-for name in list(sys.modules.keys()):
-    if "sqlalchemy" in name or name == "core.database" or name.startswith("core.database"):
-        _orig_sys_modules[name] = sys.modules[name]
-        sys.modules.pop(name, None)
-
-_core_mod = sys.modules.get("core")
-_orig_core_db_attr = getattr(_core_mod, "database", None) if _core_mod else None
-
-if _core_mod and hasattr(_core_mod, "database"):
-    delattr(_core_mod, "database")
-
-from core import database as db
-
-# Restore previous mock/stub states.
-for name, mod in _orig_sys_modules.items():
-    if mod is not None:
-        sys.modules[name] = mod
-    else:
-        sys.modules.pop(name, None)
-
-if _core_mod and _orig_core_db_attr is not None:
-    setattr(_core_mod, "database", _orig_core_db_attr)
+def _load_db_helpers():
+    """Load only the helper bodies under test, without importing SQLAlchemy."""
+    db_path = Path(__file__).parents[1] / "core" / "database.py"
+    tree = ast.parse(db_path.read_text(encoding="utf-8"), filename=str(db_path))
+    wanted = {"get_db_session", "get_session_mode", "set_session_mode"}
+    helper_nodes = [
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name in wanted
+    ]
+    namespace = {
+        "contextmanager": contextmanager,
+        "Generator": Generator,
+        "Session": MagicMock(),
+        "SessionLocal": MagicMock(),
+        "logger": MagicMock(),
+    }
+    exec(compile(ast.Module(helper_nodes, type_ignores=[]), str(db_path), "exec"), namespace)
+    return SimpleNamespace(**namespace, _namespace=namespace)
 
 
 def _mock_session(monkeypatch):
     """Make get_db_session() hand out a MagicMock session (no real DB)."""
+    db = _load_db_helpers()
     sess = MagicMock()
-    monkeypatch.setattr(db, "SessionLocal", lambda: sess)
-    return sess
+    monkeypatch.setitem(db._namespace, "SessionLocal", lambda: sess)
+    return db, sess
 
 
 def test_set_session_mode_commits_and_closes_on_success(monkeypatch):
-    sess = _mock_session(monkeypatch)
+    db, sess = _mock_session(monkeypatch)
     assert db.set_session_mode("s1", "agent") is True
     sess.query.return_value.filter.return_value.update.assert_called_once_with({"mode": "agent"})
     sess.commit.assert_called_once()
@@ -62,7 +59,7 @@ def test_set_session_mode_commits_and_closes_on_success(monkeypatch):
 
 
 def test_set_session_mode_does_not_leak_on_error(monkeypatch):
-    sess = _mock_session(monkeypatch)
+    db, sess = _mock_session(monkeypatch)
     sess.query.return_value.filter.return_value.update.side_effect = RuntimeError("database is locked")
     # Best-effort: the error is swallowed and False returned...
     assert db.set_session_mode("s1", "agent") is False
@@ -72,14 +69,14 @@ def test_set_session_mode_does_not_leak_on_error(monkeypatch):
 
 
 def test_get_session_mode_reads_and_closes(monkeypatch):
-    sess = _mock_session(monkeypatch)
+    db, sess = _mock_session(monkeypatch)
     sess.query.return_value.filter.return_value.scalar.return_value = "research_pending"
     assert db.get_session_mode("s1") == "research_pending"
     sess.close.assert_called_once()
 
 
 def test_get_session_mode_does_not_leak_on_error(monkeypatch):
-    sess = _mock_session(monkeypatch)
+    db, sess = _mock_session(monkeypatch)
     sess.query.return_value.filter.return_value.scalar.side_effect = RuntimeError("database is locked")
     assert db.get_session_mode("s1") is None
     sess.close.assert_called_once()
