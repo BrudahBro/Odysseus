@@ -39,6 +39,20 @@ _GPU_LIST_RE = re.compile(r"^\d+(?:,\d+)*$")
 _LOCAL_DIR_RE = re.compile(r"^~?/[A-Za-z0-9._/-]*$|^~$")
 
 
+def _git_bash_path(path: str) -> str:
+    """Convert a Windows absolute path to Git Bash/MSYS POSIX form.
+
+    Git Bash splits PATH on colons, so a raw Windows drive path like
+    ``C:\\venv\\Scripts`` would be parsed as two entries (``C`` and
+    ``\\venv\\Scripts``). Converting it to ``/c/venv/Scripts`` preserves the
+    path as one PATH segment inside bash.
+    """
+    drive, tail = os.path.splitdrive(path)
+    if not drive:
+        return path.replace("\\", "/")
+    return f"/{drive[0].lower()}{tail.replace('\\', '/')}"
+
+
 def _validate_repo_id(v: str | None) -> str:
     if not v or not _REPO_ID_RE.match(v):
         raise HTTPException(400, "Invalid repo_id — must be <org>/<name> using [A-Za-z0-9._-]")
@@ -133,6 +147,8 @@ def _local_tooling_path_export(executable: str) -> str:
         bin_dir = posixpath.dirname(executable)
     else:
         bin_dir = os.path.dirname(os.path.abspath(executable))
+        if os.name == "nt":
+            bin_dir = _git_bash_path(bin_dir)
     # Escape for a double-quoted context: $PATH must still expand, but spaces
     # and shell metacharacters in the path must be preserved literally.
     esc = (

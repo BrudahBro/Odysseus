@@ -286,6 +286,7 @@ def setup_cookbook_routes() -> APIRouter:
             '  ODYSSEUS_USER_PATH="$("$ODYSSEUS_USER_SHELL" -ic \'printf "__ODYSSEUS_PATH__%s\\n" "$PATH"\' 2>/dev/null | sed -n \'s/^__ODYSSEUS_PATH__//p\' | tail -n 1 || true)"',
             '  if [ -n "$ODYSSEUS_USER_PATH" ]; then export PATH="$ODYSSEUS_USER_PATH:$PATH"; fi',
             'fi',
+            'command -v python3 >/dev/null 2>&1 || python3() { python "$@"; }',
         ]
 
     def _needs_binary(cmd: str, binary: str) -> bool:

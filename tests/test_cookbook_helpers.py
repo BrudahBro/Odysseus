@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 
@@ -9,6 +10,7 @@ from routes.cookbook_helpers import (
     _cached_model_scan_script,
     _append_serve_exit_code_lines,
     _append_serve_preflight_exit_lines,
+    _git_bash_path,
     _local_tooling_path_export,
     _safe_env_prefix,
     _validate_gpus,
@@ -80,6 +82,22 @@ def test_local_tooling_path_export_preserves_spaces_and_expands_path():
     line = _local_tooling_path_export("/Users/John Smith/.venv/bin/python3")
     assert line == 'export PATH="/Users/John Smith/.venv/bin:$PATH"'
     assert line.endswith(':$PATH"')  # $PATH stays expandable in double quotes
+
+
+def test_git_bash_path_converts_windows_drive_prefix():
+    assert _git_bash_path(r"C:\Users\me\venv\Scripts") == "/c/Users/me/venv/Scripts"
+
+
+def test_local_tooling_path_export_normalizes_windows_paths_for_bash(monkeypatch):
+    monkeypatch.setattr(os, "name", "nt")
+    line = _local_tooling_path_export(r"C:\Users\me\venv\Scripts\python.exe")
+    assert line == 'export PATH="/c/Users/me/venv/Scripts:$PATH"'
+
+
+def test_user_shell_bootstrap_aliases_python3_for_windows_bash_wrapper():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    src = open(os.path.join(root, "routes", "cookbook_routes.py"), encoding="utf-8").read()
+    assert 'command -v python3 >/dev/null 2>&1 || python3() { python "$@"; }' in src
 
 
 def test_serve_preflight_failure_keeps_tmux_pane_visible():
