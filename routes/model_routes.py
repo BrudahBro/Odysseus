@@ -135,6 +135,8 @@ _URL_TO_CURATED = {
     "generativelanguage.googleapis.com": "google",
     "api.x.ai": "xai",
     "openrouter.ai": "openrouter",
+    "opencode.ai/zen/go": "opencode-go",
+    "opencode.ai/zen": "opencode-zen",
     "ollama.com": "ollama",
 }
 
@@ -959,7 +961,8 @@ def setup_model_routes(model_discovery):
 
         # Auto-generate name from URL if not provided
         if not name.strip():
-            name = base_url.replace("http://", "").replace("https://", "").split("/")[0]
+            from src.llm_core import _provider_label
+            name = _provider_label(base_url)
 
         require_model_list = _truthy(require_models)
         should_probe = require_model_list or not _truthy(skip_probe)
