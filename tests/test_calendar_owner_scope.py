@@ -11,19 +11,33 @@ and passes the account owner to do_manage_calendar. This test pins that
 get_upcoming_events scopes to the owner; it fails if the owner filter is
 dropped (the original cross-tenant behavior).
 """
-import ast
-from pathlib import Path
+import os
 
+from datetime import datetime, timedelta
+import pytest_check as check
 
-def test_get_upcoming_events_is_owner_scoped():
-    source = Path("core/database.py").read_text()
-    tree = ast.parse(source)
-    fn = next(
-        node for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == "get_upcoming_events"
-    )
-    body = ast.unparse(fn)
+from core import database as db
 
-    assert "join(CalendarCal)" in body
-    assert "if owner is not None:" in body
-    assert "q.filter(CalendarCal.owner == owner)" in body
+def test_get_upcoming_events_is_owner_scoped(db_session):
+    s = db_session
+    soon = datetime.utcnow() + timedelta(days=2)
+    end = soon + timedelta(hours=1)
+
+    s.merge(db.CalendarCal(id="cal-alice", owner="alice", name="Alice"))
+    s.merge(db.CalendarCal(id="cal-bob", owner="bob", name="Bob"))
+    s.merge(db.CalendarEvent(uid="ev-alice", calendar_id="cal-alice",
+                             summary="Alice 1:1", dtstart=soon, dtend=end))
+    s.merge(db.CalendarEvent(uid="ev-bob", calendar_id="cal-bob",
+                             summary="Bob 1:1", dtstart=soon, dtend=end))
+    s.commit()
+
+    alice = {e["uid"] for e in db.get_upcoming_events("alice")}
+    bob = {e["uid"] for e in db.get_upcoming_events("bob")}
+    everyone = {e["uid"] for e in db.get_upcoming_events(None)}
+
+    # An owner sees ONLY their own events — never the other tenant's.
+    assert alice ==  {"ev-alice"}
+    assert bob == {"ev-bob"}
+    assert "ev-bob" not in alice and "ev-alice" not in bob
+    # owner=None is the explicit single-user / legacy escape hatch (unscoped).
+    assert {"ev-alice", "ev-bob"} <= everyone
