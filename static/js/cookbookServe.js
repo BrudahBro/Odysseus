@@ -8,6 +8,7 @@ import uiModule from './ui.js';
 import spinnerModule from './spinner.js';
 import { providerLogo } from './providers.js';
 import { modelColor } from './chatRenderer.js';
+import { _hwfitCache } from './cookbook-hwfit.js';
 
 // Shared state/functions injected by init()
 let _envState;
@@ -405,7 +406,116 @@ function _rerenderCachedModels() {
       // Row 2: Core settings
       panelHtml += `<div class="hwfit-serve-row hwfit-backend-vllm hwfit-backend-sglang hwfit-backend-llamacpp">`;
       panelHtml += `<label class="hwfit-backend-vllm hwfit-backend-sglang">${_l('TP','Tensor Parallelism — split model across N GPUs')}<select class="hwfit-sf" data-field="tp">${tpOpts}</select></label>`;
-      panelHtml += `<label>${_l('Context','Max tokens per request. Lower = less VRAM')}<input type="text" class="hwfit-sf" data-field="ctx" value="${esc(sv('ctx', '8192'))}" /></label>`;
+      // Context dropdown: common sizes capped by the model's native window,
+      // with a "recommended" option computed from detected VRAM + model
+      // weight size. Falls back to a quant/MoE-aware estimate when no
+      // hardware scan has populated the hwfit cache yet.
+      const _ctxHw = ((_hwfitCache && Array.isArray(_hwfitCache.models)) ? _hwfitCache.models : [])
+        .find(x => (x.name && x.name === repo) || (x.quant_repo && x.quant_repo === repo)) || {};
+      const _ctxNameLc = (repo || '').toLowerCase();
+      const _ctxQuantLc = (_ctxHw.quant || _ctxHw.quant_repo || '').toLowerCase();
+      // Quant detection: AWQ/GPTQ/INT4 in repo or quant tag, or any GGUF
+      // (which is almost always ≤8-bit and KV-efficient in llama.cpp).
+      const _ctxIs4bit = /awq|gptq|int4|4bit|q[2-6]_|aqlm|gguf/.test(_ctxNameLc + ' ' + _ctxQuantLc);
+      // MoE detection: trust hwfit's flag first; otherwise look for common
+      // MoE markers in the repo name (Mixtral, Qwen3 A*B, DeepSeek V2/V3,
+      // explicit "moe").
+      const _ctxIsMoE = _ctxHw.is_moe === true
+        || /\ba\d+b\b|moe|mixtral|deepseek[-_].*v[23]|qwen3-(?:coder-)?(?:30b|235b)/.test(_ctxNameLc);
+      // Native context: prefer the catalog value. When unknown, cap the
+      // dropdown at 256k — high enough for modern long-context models
+      // without showing absurd 1M-token options for tiny base models.
+      const _ctxNative = Number(_ctxHw.context_length || _ctxHw.context || 0)
+        || (Object.keys(_ctxHw).length ? 32768 : 262144);
+      const _ctxModelVramGb = Number(_ctxHw.required_gb || _ctxHw.est_vram_gb || 0) || 0;
+      const _ctxSys = (_hwfitCache && _hwfitCache.system) || {};
+      const _ctxGrp = (Array.isArray(_ctxSys.gpu_groups) ? _ctxSys.gpu_groups : [])[0];
+      const _ctxPoolGb = _ctxGrp
+        ? ((_ctxGrp.use_count || _ctxGrp.count || 1) * (_ctxGrp.vram_each || 0))
+        : (Number(_ctxSys.gpu_vram_gb) || 0);
+      // KV cache budget matches vLLM's accounting:
+      //   usable = pool * gpu_mem_util(0.9) − weights − 0.5 GB (activations + CUDA graphs)
+      // Power-of-two flooring later supplies the safety margin (typically 1.3-2x).
+      const _ctxBudgetGb = Math.max(0, _ctxPoolGb * 0.9 - _ctxModelVramGb - 0.5);
+      // KV bytes per token = 2 * num_layers * num_kv_heads * head_dim * kv_dtype_size.
+      // Numbers calibrated from real HF configs (fp16 KV). MoE does NOT reduce
+      // KV — attention is dense in MoE models. Detection is by model family
+      // since per-token KV varies 10x (56 KB Qwen2.5-7B → 512 KB Llama-2-7B)
+      // and can't be derived from weight size alone.
+      const _kvKbPerTok = (() => {
+        const n = _ctxNameLc;
+        // Qwen3 family
+        if (/qwen3-(?:coder-)?(?:30b|next)/.test(n))     return 96;   // 48L, 4kv, 128dim
+        if (/qwen3-235b|qwen3-coder-235b|qwen3-480b/.test(n)) return 384;  // 94L, 4kv
+        if (/qwen3-?32b/.test(n))                        return 256;
+        if (/qwen3-?14b/.test(n))                        return 192;
+        if (/qwen3-?(?:0\.6b|1\.7b|4b|8b)/.test(n))      return 64;
+        // Qwen2.5 family
+        if (/qwen2\.5-?(?:coder-)?(?:72b|110b)/.test(n)) return 320;
+        if (/qwen2\.5-?(?:coder-)?32b/.test(n))          return 256;
+        if (/qwen2\.5-?(?:coder-)?14b/.test(n))          return 192;
+        if (/qwen2\.5-?(?:coder-)?(?:0\.5b|1\.5b|3b|7b)/.test(n)) return 56;
+        // Llama 3 / 3.1 / 3.2 / 3.3 — all GQA-8 dim 128
+        if (/llama-?3.*(?:70b|405b)/.test(n))            return 320;
+        if (/llama-?3.*(?:1b|3b|8b)/.test(n))            return 128;
+        // Llama 2 — no GQA on 7B/13B
+        if (/llama-?2.*70b/.test(n))                     return 320;
+        if (/llama-?2.*13b/.test(n))                     return 800;  // 40L, 40H no GQA
+        if (/llama-?2.*7b/.test(n))                      return 512;  // 32L, 32H no GQA
+        // Mixtral / Mistral
+        if (/mixtral.*8x22b/.test(n))                    return 224;
+        if (/mixtral.*8x7b/.test(n))                     return 128;
+        if (/mistral-?(?:small|medium|7b|nemo)/.test(n)) return 128;
+        // Gemma 2
+        if (/gemma-?2.*27b/.test(n))                     return 368;
+        if (/gemma-?2.*(?:2b|9b)/.test(n))               return 336;
+        // DeepSeek
+        if (/deepseek-coder-v2-lite/.test(n))            return 324;  // MLA, 27L
+        if (/deepseek-(?:v2|v3|r1|coder-v2(?!-lite))/.test(n)) return 384;
+        // Phi
+        if (/phi-?3(?:\.5)?-?(?:mini|small)/.test(n))    return 384;
+        if (/phi-?3(?:\.5)?-?medium/.test(n))            return 480;
+        // Generic fallback by weight size (assumes modern GQA-8 + head_dim 128
+        // + layers roughly proportional to params). Conservative side.
+        if (_ctxModelVramGb >= 50) return 320;
+        if (_ctxModelVramGb >= 25) return 256;
+        if (_ctxModelVramGb >= 10) return 192;
+        if (_ctxModelVramGb >= 4)  return 128;
+        return 96;
+      })();
+      let _ctxMaxFit;
+      if (_ctxBudgetGb > 0 && _ctxModelVramGb > 0) {
+        _ctxMaxFit = Math.floor((_ctxBudgetGb * 1024 * 1024) / _kvKbPerTok);
+      } else {
+        // No hardware/model info — modest fallback. 4-bit and MoE markers
+        // don't get a multiplier anymore since KV scales with attention only.
+        _ctxMaxFit = 32768;
+      }
+      // Pick the largest power-of-two ≤ min(native, what-fits)
+      const _ctxRecommended = Math.pow(2, Math.floor(Math.log2(
+        Math.max(2048, Math.min(_ctxNative, _ctxMaxFit))
+      )));
+      // Build option list: common sizes ≤ native, plus recommended (in case
+      // it's not a stock value), plus any previously-saved custom value.
+      const _ctxCommon = [2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576];
+      const _ctxFmt = (n) => {
+        if (n >= 1048576 && n % 1048576 === 0) return (n / 1048576) + 'M';
+        if (n >= 1024 && n % 1024 === 0)       return (n / 1024) + 'k';
+        return String(n);
+      };
+      const _ctxSaved = Number(sv('ctx', '')) || null;
+      const _ctxOptsSet = new Set(_ctxCommon.filter(n => n <= _ctxNative));
+      _ctxOptsSet.add(_ctxRecommended);
+      if (_ctxSaved) _ctxOptsSet.add(_ctxSaved);
+      const _ctxOpts = [..._ctxOptsSet].sort((a, b) => a - b);
+      const _ctxSelected = _ctxSaved || _ctxRecommended;
+      const _ctxOptsHtml = _ctxOpts.map(n => {
+        const tag = (n === _ctxRecommended) ? ' \u2605' : '';
+        const sel = (n === _ctxSelected) ? ' selected' : '';
+        return `<option value="${n}"${sel}>${esc(_ctxFmt(n) + tag)}</option>`;
+      }).join('');
+      const _ctxTitle = `Max tokens per request. Lower = less VRAM. \u2605 = recommended ${_ctxFmt(_ctxRecommended)} based on ${_ctxPoolGb ? Math.round(_ctxPoolGb) + ' GB GPU' : 'model defaults'}${_ctxModelVramGb ? ', ~' + Math.round(_ctxModelVramGb) + ' GB weights' : ''}.`;
+      panelHtml += `<label>${_l('Context', _ctxTitle)}<select class="hwfit-sf" data-field="ctx" style="width:90px;">${_ctxOptsHtml}</select></label>`;
       panelHtml += `<label>${_l('GPU','Which GPU to use. Leave empty for default')}<input type="text" class="hwfit-sf" data-field="gpu_id" value="${esc(sv('gpu_id', ''))}" placeholder="auto" style="width:50px;" /></label>`;
       panelHtml += `<label class="hwfit-backend-vllm hwfit-backend-sglang">${_l('GPU Mem','Fraction of GPU memory (0.0–1.0). Lower if OOM')}<input type="text" class="hwfit-sf" data-field="gpu_mem" value="${esc(sv('gpu_mem', '0.90'))}" /></label>`;
       panelHtml += `<label class="hwfit-backend-vllm">${_l('Swap','CPU swap space in GB. Leave empty to omit (removed in newer vLLM)')}<input type="text" class="hwfit-sf" data-field="swap" value="${esc(sv('swap', ''))}" placeholder="off" /></label>`;
