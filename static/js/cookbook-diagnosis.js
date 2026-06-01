@@ -245,6 +245,14 @@ export const ERROR_PATTERNS = [
     fixes: [],
   },
   {
+    pattern: /Could not find nvcc|CUDAToolkit_ROOT|CUDA Toolkit not found|ggml-cuda\/CMakeLists\.txt/i,
+    message: 'llama.cpp CUDA build needs the CUDA toolkit/nvcc. On AMD, this CUDA build path is not usable; use Ollama, a ROCm/Vulkan llama.cpp build, or a registered OpenAI-compatible endpoint.',
+    fixes: [
+      { label: 'Copy NVIDIA guidance', action: () => _copyText('Install the CUDA toolkit/nvcc on the host, or install vLLM from Cookbook -> Dependencies first if you want Odysseus to use CUDA wheels that include nvcc, then relaunch the llama.cpp serve task.') },
+      { label: 'Copy AMD guidance', action: () => _copyText('This llama.cpp build attempted CUDA, which will not work on AMD/Radeon. Use Ollama, a ROCm/Vulkan llama.cpp build, or run a separate OpenAI-compatible endpoint and add it in Settings -> Add Models.') },
+    ],
+  },
+  {
     pattern: /Engine core initialization failed/i,
     message: 'vLLM engine failed to start. Check the error above.',
     fixes: [

@@ -9,6 +9,7 @@ from routes.cookbook_helpers import (
     _cached_model_scan_script,
     _append_serve_exit_code_lines,
     _append_serve_preflight_exit_lines,
+    _diagnose_serve_output,
     _local_tooling_path_export,
     _safe_env_prefix,
     _validate_gpus,
@@ -138,3 +139,18 @@ def test_cached_model_scan_reports_plain_dir_gguf(tmp_path):
     assert "models--Qwen--Qwen3.6-27B" not in by_repo
     assert by_repo["Qwen3.6-27B"]["is_local_dir"] is True
     assert by_repo["Qwen3.6-27B"]["is_gguf"] is True
+
+
+def test_serve_diagnosis_explains_llamacpp_cuda_toolkit_failure():
+    log = """
+    -- Could not find nvcc, please set CUDAToolkit_ROOT.
+    CMake Error at ggml/src/ggml-cuda/CMakeLists.txt:268 (message):
+      CUDA Toolkit not found
+    """
+
+    diag = _diagnose_serve_output(log)
+
+    assert diag is not None
+    assert "CUDA toolkit/nvcc" in diag["message"]
+    assert "AMD" in diag["message"]
+    assert diag["suggestions"][0]["op"] == "manual"
