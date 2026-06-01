@@ -8,6 +8,7 @@ These handle the actual execution logic for each tool type.
 import json
 import logging
 import os
+import posixpath
 import re
 from typing import Any, Dict, List, Optional
 
@@ -2610,6 +2611,11 @@ _APP_API_BLOCKLIST_PREFIXES = (
     "/api/tokens/",        # api token mgmt
     "/api/admin/",         # admin one-shots (wipe etc.)
     "/api/backup/restore", # destructive restore
+    "/api/shell/",         # shell exec / streaming — RCE vector
+    "/api/cookbook/",      # setup/kill-pid/packages — destructive
+    "/api/settings/",      # system settings
+    "/api/prefs/",         # security preferences
+    "/api/email/accounts", # owner-filtered bypass — use list_email_accounts
 )
 
 # (method, prefix) pairs to refuse specifically. Used for endpoints
@@ -2718,6 +2724,14 @@ async def do_app_api(content: str, owner: Optional[str] = None) -> Dict:
         return {"error": "path is required (e.g. '/api/cookbook/gpus')", "exit_code": 1}
     if not path.startswith("/"):
         path = "/" + path
+    # Normalize path to prevent double-slash and traversal bypasses
+    # (e.g. "//api/admin/..." or "/api/chat/../../api/admin/...")
+    path = posixpath.normpath(path)
+    # posixpath.normpath preserves exactly two leading slashes (POSIX semantics:
+    # //path is distinct from /path). Collapse to a single leading slash so
+    # blocklist prefix matching works against //api/admin/... style bypasses.
+    while path.startswith("//"):
+        path = path[1:]
     if any(path.startswith(p) for p in _APP_API_BLOCKLIST_PREFIXES):
         return {"error": f"Path blocked for safety: {path}. Auth/user/admin endpoints are off-limits via app_api.", "exit_code": 1}
 
