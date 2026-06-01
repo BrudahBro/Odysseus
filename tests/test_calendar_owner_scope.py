@@ -14,9 +14,24 @@ dropped (the original cross-tenant behavior).
 import os
 os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 
+import importlib
+import sys
 from datetime import datetime, timedelta
+from unittest.mock import Mock
 
-from core import database as db
+
+def _load_real_database_module():
+    """Bypass collection-time stubs left by lightweight import tests."""
+    mod = sys.modules.get("core.database")
+    if isinstance(mod, Mock) or (mod is not None and not getattr(mod, "__file__", None)):
+        sys.modules.pop("core.database", None)
+        core_pkg = sys.modules.get("core")
+        if core_pkg is not None and getattr(core_pkg, "database", None) is mod:
+            delattr(core_pkg, "database")
+    return importlib.import_module("core.database")
+
+
+db = _load_real_database_module()
 
 
 def test_get_upcoming_events_is_owner_scoped():
