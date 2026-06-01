@@ -33,6 +33,16 @@ function _taskBadge(task) {
   return { text: _statusLabel(task.status, task.type), cls: 'cookbook-task-' + task.status };
 }
 
+function _sameCookbookHost(task, host) {
+  return (task.remoteHost || '') === host;
+}
+
+function _isCookbookTaskClearable(task) {
+  // "Clear finished" should remove terminal cards, not downloads still waiting
+  // in the queue. Keep ready/running servers visible too.
+  return !!task?.status && !['running', 'queued', 'ready'].includes(task.status);
+}
+
 // Shared state/functions injected by init()
 let _envState;
 let _sshCmd;
@@ -1279,8 +1289,8 @@ export function _renderRunningTab() {
       const host = btn.dataset.clearServer;
       if (!await window.styledConfirm(`Clear finished tasks on ${_serverName(host)}?`, { confirmText: 'Clear' })) return;
       const allTasks = _loadTasks();
-      const toRemove = allTasks.filter(t => (t.remoteHost || '') === host && t.status !== 'running');
-      const remaining = allTasks.filter(t => (t.remoteHost || '') !== host || t.status === 'running');
+      const toRemove = allTasks.filter(t => _sameCookbookHost(t, host) && _isCookbookTaskClearable(t));
+      const remaining = allTasks.filter(t => !_sameCookbookHost(t, host) || !_isCookbookTaskClearable(t));
       _saveTasks(remaining);
       // Fade/slide each finished card out (same exit as the per-card clear)
       // instead of yanking them instantly.
