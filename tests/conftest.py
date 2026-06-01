@@ -31,4 +31,19 @@ if "src.database" not in sys.modules:
     _db = types.ModuleType("src.database")
     _db.SessionLocal = MagicMock()
     _db.ModelEndpoint = MagicMock()
+    _db.Session = MagicMock()
+    _db.GalleryImage = MagicMock()
     sys.modules["src.database"] = _db
+
+# Stub core.database ONLY when the real package can't be imported (e.g. deps
+# missing). When it is importable we must NOT shadow it: tests such as
+# test_session_mode_helpers monkeypatch the real module's SessionLocal and call
+# its get/set_session_mode helpers. do_list_sessions only imports the Session
+# model class (cheap) and patches get_db_session in its own tests, so the real
+# module is safe to use here.
+if "core.database" not in sys.modules and not _has_module("core.database"):
+    _coredb = types.ModuleType("core.database")
+    _coredb.SessionLocal = MagicMock()
+    _coredb.Session = MagicMock()
+    _coredb.Base = MagicMock()
+    sys.modules["core.database"] = _coredb
