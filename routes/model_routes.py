@@ -84,9 +84,12 @@ _PROVIDER_CURATED = {
         "claude-sonnet-4-5", "claude-haiku-3-5",
     ],
     "zai": [
-        "glm-5", "glm-4.7", "glm-4.7-flash",
+        "glm-5", "glm-5.1", "glm-5v-turbo", "glm-4.7", "glm-4.7-flash",
         "glm-4.6", "glm-4.6v",
         "glm-4.5", "glm-4.5v", "glm-4.5-air", "glm-4.5-flash",
+    ],
+    "zai-coding": [
+        "glm-5.1", "glm-5v-turbo", "glm-5-turbo", "glm-4.7", "glm-4.5-air",
     ],
     "deepseek": [
         "deepseek-chat", "deepseek-reasoner",
@@ -126,6 +129,7 @@ _PROVIDER_CURATED = {
 # returns a generic value (e.g. "openai") but deserve their own curated list.
 # "openrouter" is a sentinel meaning "no curation — show all models as curated".
 _URL_TO_CURATED = {
+    "z.ai/api/coding": "zai-coding",
     "z.ai": "zai",
     "api.deepseek.com": "deepseek",
     "api.groq.com": "groq",
@@ -343,6 +347,12 @@ def _probe_endpoint(base_url: str, api_key: str = None, timeout: int = 5) -> Lis
         if not models:
             models = [m.get("name") or m.get("model") for m in (data.get("models") or []) if m.get("name") or m.get("model")]
         if models:
+            # Append curated-only models the API didn't list (e.g. z.ai
+            # coding plan omits glm-5v-turbo from /models but it works).
+            _ck = _match_provider_curated(base, None)
+            for _e in _PROVIDER_CURATED.get(_ck, []):
+                if _e not in set(models) and not any(m.startswith(_e) for m in models):
+                    models.append(_e)
             return models
     except httpx.HTTPStatusError as e:
         if api_key:
