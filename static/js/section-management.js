@@ -37,14 +37,14 @@ export function initSectionCollapse(Storage) {
       section.classList.remove('section-just-expanded', 'section-just-collapsing');
 
       if (willCollapse) {
-        // Domino-out: play the fade/slide-down on .list-item children
+        // Domino-out: play the fade/slide-down on visible section rows
         // BEFORE actually adding .collapsed (which hides them via
         // display:none). After the cascade finishes, lock in collapse.
         // Force reflow so the keyframes restart.
         // eslint-disable-next-line no-unused-expressions
         section.offsetHeight;
         section.classList.add('section-just-collapsing');
-        const itemCount = Math.min(12, section.querySelectorAll('.list-item').length);
+        const itemCount = Math.min(12, section.querySelectorAll('.list-item, .models-row').length);
         const total = itemCount * 25 + 230; // matches CSS keyframes + stagger
         setTimeout(() => {
           section.classList.remove('section-just-collapsing');
