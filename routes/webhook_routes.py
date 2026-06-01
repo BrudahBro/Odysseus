@@ -9,7 +9,9 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Form
 from pydantic import BaseModel, Field
 
-from core.database import SessionLocal, Webhook
+from core.database import SessionLocal, Webhook, ModelEndpoint
+from src.auth_helpers import owner_filter
+from src.url_security import validate_public_http_url
 from src.webhook_manager import WebhookManager, validate_webhook_url, validate_events
 
 logger = logging.getLogger(__name__)
@@ -24,6 +26,14 @@ MAX_MESSAGE_LEN = 32_000
 
 
 from core.middleware import require_admin as _require_admin
+
+
+def _select_api_chat_fallback_endpoint(db, token_owner: Optional[str]):
+    query = db.query(ModelEndpoint).filter(ModelEndpoint.is_enabled == True)
+    if token_owner:
+        query = owner_filter(query, ModelEndpoint, token_owner)
+        return query.order_by(ModelEndpoint.owner.desc(), ModelEndpoint.created_at).first()
+    return query.filter(ModelEndpoint.owner == None).order_by(ModelEndpoint.created_at).first()  # noqa: E711
 
 
 def setup_webhook_routes(
@@ -246,7 +256,10 @@ def setup_webhook_routes(
                     "Could not auto-detect provider. Pass base_url (e.g. 'https://api.deepseek.com/v1') "
                     "or provider ('deepseek', 'openai', 'groq', etc.)")
 
-            base_url = normalize_base(base_url)
+            try:
+                base_url = validate_public_http_url(normalize_base(base_url), max_length=MAX_URL_LEN)
+            except ValueError:
+                raise HTTPException(400, "base_url must point to a public HTTP(S) endpoint")
             endpoint_url = build_chat_url(base_url)
 
             if not session_manager:
@@ -265,7 +278,7 @@ def setup_webhook_routes(
         if not sess:
             db = SessionLocal()
             try:
-                ep = db.query(ModelEndpoint).filter(ModelEndpoint.is_enabled == True).first()
+                ep = _select_api_chat_fallback_endpoint(db, token_owner)
             finally:
                 db.close()
 
