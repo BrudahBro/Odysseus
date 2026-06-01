@@ -15,11 +15,35 @@ connection. The error-path cases fail against the old close()-inside-try
 pattern.
 """
 import os
-os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
-
+import sys
 from unittest.mock import MagicMock
 
+os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
+
+# Keep the global database/sqlalchemy mock states if present, to restore later.
+_orig_sys_modules = {}
+for name in list(sys.modules.keys()):
+    if "sqlalchemy" in name or name == "core.database" or name.startswith("core.database"):
+        _orig_sys_modules[name] = sys.modules[name]
+        sys.modules.pop(name, None)
+
+_core_mod = sys.modules.get("core")
+_orig_core_db_attr = getattr(_core_mod, "database", None) if _core_mod else None
+
+if _core_mod and hasattr(_core_mod, "database"):
+    delattr(_core_mod, "database")
+
 from core import database as db
+
+# Restore previous mock/stub states.
+for name, mod in _orig_sys_modules.items():
+    if mod is not None:
+        sys.modules[name] = mod
+    else:
+        sys.modules.pop(name, None)
+
+if _core_mod and _orig_core_db_attr is not None:
+    setattr(_core_mod, "database", _orig_core_db_attr)
 
 
 def _mock_session(monkeypatch):
