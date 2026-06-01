@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from typing import List, Optional
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
@@ -298,6 +299,31 @@ def _brave_search_impl(query: str, count: int, time_filter: Optional[str] = None
 
 # ── DuckDuckGo (free, no key) ──
 
+def _ddg_unwrap(href: str) -> str:
+    """Return the real destination from a DuckDuckGo result link.
+
+    DuckDuckGo's HTML results wrap targets in a redirect link that is
+    *protocol-relative* (no scheme), e.g.
+        //duckduckgo.com/l/?uddg=<percent-encoded-target>&rut=...
+    Left as-is, the scheme-less URL is rejected by the fetch layer's
+    public-URL guard, so callers (notably deep research) silently drop
+    every result. Make it absolute and pull the real URL out of `uddg`.
+    """
+    if not href:
+        return href
+    if href.startswith("//"):
+        href = "https:" + href
+    try:
+        parsed = urlparse(href)
+    except ValueError:
+        return href
+    if parsed.netloc.endswith("duckduckgo.com") and parsed.path.rstrip("/") == "/l":
+        target = parse_qs(parsed.query).get("uddg", [""])[0]
+        if target:
+            return target
+    return href
+
+
 def duckduckgo_search(query: str, count: int = 10, time_filter: Optional[str] = None) -> List[dict]:
     """Search using DuckDuckGo via the duckduckgo-search library. No API key needed."""
     def _html_fallback() -> List[dict]:
@@ -315,7 +341,7 @@ def duckduckgo_search(query: str, count: int = 10, time_filter: Optional[str] = 
                 link = result.select_one(".result__a")
                 if not link:
                     continue
-                url = link.get("href", "")
+                url = _ddg_unwrap(link.get("href", ""))
                 if not url:
                     continue
                 snippet_el = result.select_one(".result__snippet")
@@ -346,7 +372,7 @@ def duckduckgo_search(query: str, count: int = 10, time_filter: Optional[str] = 
         raw = ddgs.text(query, max_results=count, timelimit=timelimit)
         results = []
         for item in raw:
-            url = item.get("href", "")
+            url = _ddg_unwrap(item.get("href", ""))
             if not url:
                 continue
             results.append({
