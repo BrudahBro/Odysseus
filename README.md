@@ -121,12 +121,16 @@ Then install Odysseus:
 ```bash
 git clone https://github.com/pewdiepie-archdaemon/odysseus.git
 cd odysseus
-python3 -m venv venv
+uv venv
 source venv/bin/activate
-pip install -r requirements.txt
+uv pip install .
 python setup.py            # creates data dirs and prints an initial admin password
 python -m uvicorn app:app --host 0.0.0.0 --port 7000
 ```
+
+For optional deps (DuckDuckGo search, PDF form-filling): `uv pip install ".[optional]"`
+
+If you don't have [uv](https://docs.astral.sh/uv/) installed, use `python3 -m venv venv` and `pip install .` instead.
 
 ### Option 3: Manual install — Windows (PowerShell)
 Windows support is not actively tested. Use it with caution; Docker on Linux
@@ -135,12 +139,14 @@ or a Linux/macOS manual install is the safer path for now.
 ```powershell
 git clone https://github.com/pewdiepie-archdaemon/odysseus.git
 cd odysseus
-python -m venv venv
+uv venv
 venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+uv pip install .
 python setup.py
 python -m uvicorn app:app --host 0.0.0.0 --port 7000
 ```
+
+If you don't have [uv](https://docs.astral.sh/uv/) installed, use `python -m venv venv` and `pip install .` instead.
 
 Open `http://localhost:7000`, log in with the generated admin password,
 and configure everything else inside **Settings**.
