@@ -196,9 +196,9 @@ def _quant_bits(q):
     Returns 0 when unknown (caller treats unknown as "don't filter")."""
     qu = (q or "").upper().replace("-", "").replace("_", "").replace(" ", "")
     # GGUF k-quants + float formats
-    if qu.startswith("Q8") or "FP8" in qu:
+    if qu.startswith("Q8") or "FP8" in qu or "INT8" in qu or qu.startswith("W8"):
         return 8
-    if qu.startswith("Q4") or qu.startswith("IQ4"):
+    if qu.startswith("Q4") or qu.startswith("IQ4") or "FP4" in qu or "NF4" in qu or "INT4" in qu or qu.startswith("W4"):
         return 4
     if qu.startswith("Q2") or qu.startswith("IQ2"):
         return 2
@@ -210,7 +210,7 @@ def _quant_bits(q):
         return 6
     if qu.startswith("F16") or qu.startswith("BF16") or qu.startswith("F32"):
         return 16
-    # Prequantized formats: pull the bit-width digit (AWQ4 / AWQ4BIT / GPTQ8 / 4BIT / INT8 …)
+    # Prequantized formats: pull the bit-width digit (AWQ4 / AWQ4BIT / GPTQ8 / 4BIT / INT8 ...)
     m = re.search(r"(?:AWQ|GPTQ|MLX|EXL2|BNB|INT|W)(\d{1,2})", qu) or re.search(r"(\d{1,2})BIT", qu)
     if m:
         b = int(m.group(1))
@@ -256,9 +256,11 @@ def analyze_model(model, system, target_quant=None):
     else:
         effective_vram = gpu_vram
 
+    native_gpu_only = preq and not native_quant.startswith("mlx-")
+
     # Determine which quant to evaluate at
     if preq:
-        # AWQ/GPTQ/FP8/MLX come at a fixed bit-width. If the user picked a
+        # Native HF/vLLM quantized repos come at a fixed bit-width. If the user picked a
         # specific quant tier (e.g. Q8 → 8-bit), only keep prequant models whose
         # native bit-width matches — otherwise selecting Q8 would still surface
         # AWQ-4bit models, mixing 4- and 8-bit in one view.
@@ -274,16 +276,7 @@ def analyze_model(model, system, target_quant=None):
         # Default: Q4_K_M (user's stated preference)
         quant_to_try = "Q4_K_M"
 
-    result = _try_quant_at(model, quant_to_try, ctx, effective_vram, eff_ram)
-
-    # If target quant doesn't fit and it's not pre-quantized, try lower quants
-    if result is None and not preq and target_quant:
-        from services.hwfit.models import QUANT_HIERARCHY
-        idx = QUANT_HIERARCHY.index(target_quant) if target_quant in QUANT_HIERARCHY else -1
-        for q in QUANT_HIERARCHY[idx + 1:]:
-            result = _try_quant_at(model, q, ctx, effective_vram, eff_ram)
-            if result:
-                break
+    result = _try_quant_at(model, quant_to_try, ctx, effective_vram, 0 if native_gpu_only else eff_ram)
 
     if result is None:
         # Model doesn't fit on the user's current hardware. Surface it
@@ -418,8 +411,11 @@ def rank_models(system, use_case=None, limit=50, search=None, sort="score", quan
             results.sort(key=sort_fn, reverse=(sort != "vram"))
             return results[:limit]
 
-    # If user picked a prequantized format (AWQ/FP8/GPTQ), filter to only those models
-    filter_native = quant and any(quant.startswith(p) for p in ("AWQ-", "GPTQ-", "FP8"))
+    # If user picked a native prequantized format, filter to only those models.
+    filter_native = quant and any(quant.startswith(p) for p in (
+        "AWQ-", "GPTQ-", "FP8", "FP4", "NVFP4", "MXFP4", "NF4",
+        "INT4", "INT8", "W4A16", "W8A8", "W8A16",
+    ))
 
     system_backend = (system.get("backend") or "").lower()
     apple_silicon = system_backend in ("mps", "metal", "apple")
@@ -445,13 +441,17 @@ def rank_models(system, use_case=None, limit=50, search=None, sort="score", quan
         if apple_silicon and not (m.get("is_gguf") or m.get("gguf_sources")):
             continue
 
-        # Format filter: AWQ tab → only AWQ models, FP8 tab → only FP8 models
+        # Format filter: AWQ tab -> only AWQ models, FP4 tab -> FP4-family models, etc.
         if filter_native:
             if quant == "FP8" and native_q != "FP8":
+                continue
+            if quant == "FP4" and native_q not in ("FP4", "NVFP4", "MXFP4", "NF4"):
                 continue
             if quant.startswith("AWQ") and not native_q.startswith("AWQ"):
                 continue
             if quant.startswith("GPTQ") and not native_q.startswith("GPTQ"):
+                continue
+            if quant in ("INT4", "INT8", "W4A16", "W8A8", "W8A16") and native_q != quant:
                 continue
 
         if search:
