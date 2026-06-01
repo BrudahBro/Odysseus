@@ -69,6 +69,7 @@ DEFAULT_SETTINGS = {
     "agent_max_tool_calls": 0,
     "agent_input_token_budget": 6000,
     "agent_stream_timeout_seconds": 300,
+    "agent_prompt_style": "opencode",
     "task_endpoint_id": "",
     "task_model": "",
     "default_endpoint_id": "",
@@ -175,6 +176,7 @@ _PER_USER_KEYS = {
     "default_endpoint_id", "default_model", "default_model_fallbacks",
     "utility_endpoint_id", "utility_model", "utility_model_fallbacks",
     "research_endpoint_id", "research_model",
+    "agent_prompt_style",
 }
 
 
