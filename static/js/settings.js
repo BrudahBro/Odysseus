@@ -1367,6 +1367,7 @@ async function initResearchSettings() {
   var tokensInput = el('set-researchMaxTokens');
   var extractTimeoutInput = el('set-researchExtractTimeout');
   var extractConcurrencyInput = el('set-researchExtractConcurrency');
+  var maxTimeInput = el('set-researchMaxTime');
   var msg = el('set-researchMsg');
   var endpoints = [];
 
@@ -1389,6 +1390,9 @@ async function initResearchSettings() {
     if (settings.research_max_tokens) tokensInput.value = settings.research_max_tokens;
     if (settings.research_extraction_timeout_seconds) extractTimeoutInput.value = settings.research_extraction_timeout_seconds;
     if (settings.research_extraction_concurrency) extractConcurrencyInput.value = settings.research_extraction_concurrency;
+    if (settings.research_max_time_seconds !== undefined && settings.research_max_time_seconds !== null) {
+      maxTimeInput.value = settings.research_max_time_seconds;
+    }
   } catch (e) { console.warn('Failed to load research settings', e); }
 
   function showStatus() {
@@ -1406,6 +1410,12 @@ async function initResearchSettings() {
     }
     if (extractConcurrencyInput.value) {
       parts.push('Parallel: ' + extractConcurrencyInput.value);
+    }
+    if (maxTimeInput.value !== '') {
+      var mtv = parseInt(maxTimeInput.value, 10);
+      if (!isNaN(mtv)) {
+        parts.push(mtv === 0 ? 'Max time: off' : 'Max time: ' + mtv + 's');
+      }
     }
     if (parts.length) {
       msg.textContent = parts.join(' · ');
@@ -1428,6 +1438,13 @@ async function initResearchSettings() {
     if (et && et >= 15 && et <= 600) payload.research_extraction_timeout_seconds = et;
     var ec = parseInt(extractConcurrencyInput.value, 10);
     if (ec && ec >= 1 && ec <= 12) payload.research_extraction_concurrency = ec;
+    if (maxTimeInput.value !== '') {
+      var mt = parseInt(maxTimeInput.value, 10);
+      // 0 = off (unlimited); otherwise 60s..14400s (4h)
+      if (!isNaN(mt) && (mt === 0 || (mt >= 60 && mt <= 14400))) {
+        payload.research_max_time_seconds = mt;
+      }
+    }
     try {
       await fetch('/api/auth/settings', { method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -1446,6 +1463,7 @@ async function initResearchSettings() {
   tokensInput.addEventListener('change', saveResearch);
   extractTimeoutInput.addEventListener('change', saveResearch);
   extractConcurrencyInput.addEventListener('change', saveResearch);
+  maxTimeInput.addEventListener('change', saveResearch);
 
   _registerAiEndpointRefresh(function(nextEndpoints) {
     endpoints = nextEndpoints;

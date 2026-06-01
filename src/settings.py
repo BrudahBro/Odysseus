@@ -66,6 +66,8 @@ DEFAULT_SETTINGS = {
     "research_max_tokens": 16384,
     "research_extraction_timeout_seconds": 90,
     "research_extraction_concurrency": 3,
+    # Hard wall-clock cap on a single deep-research job. 0 = off (unlimited).
+    "research_max_time_seconds": 600,
     "agent_max_tool_calls": 0,
     "agent_input_token_budget": 6000,
     "agent_stream_timeout_seconds": 300,
