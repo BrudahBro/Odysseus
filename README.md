@@ -125,6 +125,8 @@ COMPOSE_FILE=docker-compose.yml:docker/gpu.nvidia.yml
 COMPOSE_FILE=docker-compose.yml:docker/gpu.amd.yml
 ```
 
+Follow additional steps documented inside the relevant overlay file(docker/gpu.nvidia.yml or docker/gpu.amd.yml).
+
 Verify with:
 
 ```bash
