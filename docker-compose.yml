@@ -45,8 +45,10 @@ services:
 
   chromadb:
     image: docker.io/chromadb/chroma:latest
-    ports:
-      - "${CHROMADB_BIND:-127.0.0.1}:8100:8000"
+    # No host port needed — Odysseus reaches ChromaDB via the internal
+    # Docker network (chromadb:8000). Uncomment to expose for debugging:
+    # ports:
+    #   - "127.0.0.1:8100:8000"
     volumes:
       - chromadb-data:/chroma/chroma
     environment:
@@ -68,8 +70,10 @@ services:
           sed "s|__SEARXNG_SECRET__|$$secret|g" /tmp/searxng-settings.yml.template > /etc/searxng/settings.yml
         fi
         exec /usr/local/searxng/entrypoint.sh
-    ports:
-      - "127.0.0.1:8080:8080"
+    # No host port needed — Odysseus reaches SearXNG via the internal
+    # Docker network (searxng:8080). Uncomment to expose for debugging:
+    # ports:
+    #   - "127.0.0.1:8080:8080"
     volumes:
       - searxng-data:/etc/searxng
       - ./config/searxng/settings.yml:/tmp/searxng-settings.yml.template:ro
@@ -87,6 +91,9 @@ services:
   ntfy:
     image: docker.io/binwiederhier/ntfy
     command: serve
+    # Exposed on loopback by default. External devices (phone ntfy app)
+    # need this port reachable — set NTFY_BIND to 0.0.0.0 or your LAN/
+    # Tailscale IP in .env to allow that.
     ports:
       - "${NTFY_BIND:-127.0.0.1}:8091:80"
     volumes:
