@@ -153,8 +153,23 @@ if AUTH_ENABLED:
     }
     AUTH_EXEMPT_PREFIXES = ["/static"]
 
+    def _is_public_task_webhook_path(path: str) -> bool:
+        parts = path.strip("/").split("/")
+        return (
+            len(parts) == 5
+            and parts[0] == "api"
+            and parts[1] == "tasks"
+            and bool(parts[2])
+            and parts[3] == "webhook"
+            and bool(parts[4])
+        )
+
     def _is_auth_exempt(path: str) -> bool:
-        return path in AUTH_EXEMPT_EXACT or any(path.startswith(p) for p in AUTH_EXEMPT_PREFIXES)
+        return (
+            path in AUTH_EXEMPT_EXACT
+            or any(path.startswith(p) for p in AUTH_EXEMPT_PREFIXES)
+            or _is_public_task_webhook_path(path)
+        )
 
     # In-memory token cache: prefix → list[(token_id, token_hash, owner, scopes)]. The DB
     # query was running on every API-bearer request and scanning bcrypt

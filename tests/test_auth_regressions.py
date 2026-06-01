@@ -9,11 +9,12 @@ don't regress. Specifically:
   anonymous/no-owner callers.
 """
 
+import asyncio
+import ast
 import os
+import pytest
 import sys
 import types
-import asyncio
-import pytest
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -261,3 +262,61 @@ def test_task_payload_exposes_crew_member_id_for_ui_category():
 
     src = open(task_routes.__file__, encoding="utf-8").read()
     assert '"crew_member_id"' in src
+
+
+def test_task_webhook_route_is_auth_exempt_but_regenerate_is_not():
+    from routes import task_routes
+
+    app_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "app.py",
+    )
+    module = ast.parse(open(app_path, encoding="utf-8").read(), filename=app_path)
+    auth_block = next(
+        node for node in module.body
+        if isinstance(node, ast.If)
+        and isinstance(node.test, ast.Name)
+        and node.test.id == "AUTH_ENABLED"
+    )
+    wanted = {"AUTH_EXEMPT_EXACT", "AUTH_EXEMPT_PREFIXES"}
+    extracted = []
+    for node in auth_block.body:
+        if isinstance(node, ast.Assign):
+            targets = {
+                target.id for target in node.targets if isinstance(target, ast.Name)
+            }
+            if wanted & targets:
+                extracted.append(node)
+        elif isinstance(node, ast.FunctionDef) and node.name in {
+            "_is_public_task_webhook_path",
+            "_is_auth_exempt",
+        }:
+            extracted.append(node)
+    ns = {}
+    exec(compile(ast.Module(body=extracted, type_ignores=[]), app_path, "exec"), ns)
+    is_auth_exempt = ns["_is_auth_exempt"]
+    assert ns["AUTH_EXEMPT_PREFIXES"] == ["/static"]
+
+    task_routes_src = open(task_routes.__file__, encoding="utf-8").read()
+    assert 'APIRouter(prefix="/api/tasks"' in task_routes_src
+    assert '@router.post("/{task_id}/webhook/{token}")' in task_routes_src
+    assert '@router.post("/{task_id}/webhook-regenerate")' in task_routes_src
+
+    public_cases = [
+        "/static/app.js",
+        "/api/tasks/task-123/webhook/token-456",
+    ]
+    protected_cases = [
+        "/api/tasks/task-123/webhook-regenerate",
+        "/api/tasks/{task_id}/webhook-regenerate",
+        "/api/tasks/task-123/webhook",
+        "/api/tasks/task-123/webhook/",
+        "/api/tasks/task-123/webhook/token-456/extra",
+        "/api/tasks//webhook/token-456",
+        "/api/tasks/task-123/webhooks/token-456",
+    ]
+
+    for path in public_cases:
+        assert is_auth_exempt(path) is True, path
+    for path in protected_cases:
+        assert is_auth_exempt(path) is False, path
