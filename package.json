@@ -1,10 +1,16 @@
 {
+  "name": "odysseus-ui",
   "repository": {
     "type": "git",
     "url": "https://github.com/pewdiepie-archdaemon/odysseus.git"
   },
+  "scripts": {
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build"
+  },
   "devDependencies": {
-    "@antithesishq/bombadil": "^0.3.2"
+    "@antithesishq/bombadil": "^0.3.2",
+    "@tauri-apps/cli": "^2.11.2"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.98.0"
