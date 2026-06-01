@@ -164,7 +164,7 @@ class ResearchHandler:
         llm_endpoint: str,
         llm_model: str,
         max_time: int = 300,
-        hard_timeout: int = 600,
+        hard_timeout: int = -1,
         llm_headers: dict = None,
         on_complete: callable = None,
         prior_report: str = "",
@@ -182,6 +182,14 @@ class ResearchHandler:
         max_rounds is the safety cap; the AI's _should_stop decision (after
         min_rounds) terminates the loop earlier in normal operation.
         """
+        # Resolve hard wall-clock timeout. Caller can pass an explicit value;
+        # -1 (default) means "use the research_max_time_seconds setting", and
+        # a value of 0 means "no wall-clock limit" (asyncio.wait_for timeout=None).
+        if hard_timeout is None or hard_timeout < 0:
+            from src.settings import get_setting
+            hard_timeout = int(get_setting("research_max_time_seconds", 600) or 0)
+        effective_hard_timeout = hard_timeout if hard_timeout > 0 else None
+
         # Cancel any existing research for this session
         if session_id in self._active_tasks:
             existing = self._active_tasks[session_id]
@@ -235,7 +243,7 @@ class ResearchHandler:
                         extraction_timeout=extraction_timeout,
                         extraction_concurrency=extraction_concurrency,
                     ),
-                    timeout=hard_timeout,
+                    timeout=effective_hard_timeout,
                 )
                 entry["result"] = result
                 entry["status"] = "done"
