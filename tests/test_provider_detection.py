@@ -6,7 +6,11 @@ under test is that provider detection keys off the URL's *hostname*, not a
 substring of the whole URL — so a domain appearing in a path/query, or a
 look-alike host, must not be misclassified.
 """
+import pytest
+
 from src import llm_core
+from src import endpoint_resolver
+from src.endpoint_resolver import build_chat_url, build_models_url
 
 
 class TestHostMatch:
@@ -69,3 +73,40 @@ class TestDetectProviderRejectsSubstringFalsePositives:
 
     def test_none_safe(self):
         assert llm_core._detect_provider(None) == "openai"
+
+
+class TestBuildersRejectLookalikeHosts:
+    """build_chat_url / build_models_url must route look-alike and
+    domain-in-path hosts to the OpenAI-compatible default, not the
+    anthropic/ollama branches. Before #815's follow-up these builders still
+    fell back to ``host.endswith("anthropic.com")`` style checks, so
+    ``notanthropic.com`` was misrouted to the Anthropic messages endpoint.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _stub_dns(self, monkeypatch):
+        # build_* call resolve_url(), which does real DNS + tailscale lookups.
+        # Provider routing is independent of name resolution, so stub it out to
+        # keep these deterministic and offline.
+        monkeypatch.setattr(endpoint_resolver, "resolve_url", lambda u: u)
+
+    def test_real_anthropic_chat(self):
+        assert build_chat_url("https://api.anthropic.com") == "https://api.anthropic.com/v1/messages"
+
+    def test_lookalike_anthropic_chat_is_openai(self):
+        assert build_chat_url("https://notanthropic.com") == "https://notanthropic.com/chat/completions"
+
+    def test_lookalike_anthropic_models_is_openai(self):
+        assert build_models_url("https://anthropic.com.evil.com") == "https://anthropic.com.evil.com/models"
+
+    def test_anthropic_domain_in_path_is_openai(self):
+        assert build_chat_url("https://myproxy.internal/anthropic.com/v1") == "https://myproxy.internal/anthropic.com/v1/chat/completions"
+
+    def test_real_ollama_chat(self):
+        assert build_chat_url("https://ollama.com") == "https://ollama.com/api/chat"
+
+    def test_lookalike_ollama_chat_is_openai(self):
+        assert build_chat_url("https://notollama.com") == "https://notollama.com/chat/completions"
+
+    def test_lookalike_ollama_models_is_openai(self):
+        assert build_models_url("https://notollama.com") == "https://notollama.com/models"
